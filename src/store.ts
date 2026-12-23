@@ -1,6 +1,7 @@
 import { bookingSlots, DAY, dayStart, isOpenAt, MINUTE } from "./time";
 
 const BOOK_DAYS = 14;
+const MAX_PLACES = 10;
 const REMIND_BEFORE = 2 * 60 * MINUTE;
 
 export type Role = "owner" | "admin" | "staff";
@@ -21,6 +22,8 @@ export interface Order {
   status: OrderStatus; created_at: number; discount: number; promo: string | null; due_at: number | null; stars: number | null;
 }
 export interface Promo { code: string; percent: number; min_order: number }
+export interface Geo { lat: number; lon: number }
+export interface Place extends Geo { id: number; label: string; address: string }
 export interface Review { order_id: number; stars: number; text: string; created_at: number; user_name: string }
 export interface Table { id: number; name: string; seats: number }
 export interface Booking {
@@ -52,6 +55,7 @@ export const DEFAULTS = {
   card: "",
   orders_open: "1",
   bookings_open: "1",
+  geo: "", // kafe joylashuvi: "lat,lon"
 };
 export type SettingKey = keyof typeof DEFAULTS;
 
@@ -93,6 +97,13 @@ const MIGRATIONS = [
    CREATE TABLE reviews (order_id INTEGER PRIMARY KEY REFERENCES orders(id), user_id INTEGER NOT NULL, stars INTEGER NOT NULL, text TEXT NOT NULL, created_at INTEGER NOT NULL);
    CREATE TABLE broadcasts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, cursor INTEGER NOT NULL DEFAULT 0,
      sent INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);`,
+  // named: ismni mijoz o'zi yozgan, Telegram'dagi ism uni almashtirmaydi. visible: kod mijozlar profilida ko'rinadi;
+  // avval yaratilgan kodlar yopiq qoladi, ularni admin o'zi ochadi.
+  `ALTER TABLE users ADD COLUMN named INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE promos ADD COLUMN visible INTEGER NOT NULL DEFAULT 0;
+   CREATE TABLE places (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), label TEXT NOT NULL,
+     address TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL);
+   CREATE INDEX places_user ON places(user_id);`,
 ];
 
 /** Buyurtma holatlari qaysi holatga o'tishi mumkin. */
@@ -146,11 +157,14 @@ export class Store {
   // --- Foydalanuvchi va holat ---
   touchUser(id: number, name: string) {
     this.sql.exec(
-      "INSERT INTO users (id, name, created_at) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET name = excluded.name WHERE name <> excluded.name",
+      "INSERT INTO users (id, name, created_at) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET name = excluded.name WHERE named = 0 AND name <> excluded.name",
       id, name, this.now());
   }
   user = (id: number) => this.one<User>("SELECT id, name, phone FROM users WHERE id = ?", id);
   setPhone(id: number, phone: string) { this.sql.exec("UPDATE users SET phone = ? WHERE id = ?", phone, id); }
+  setProfile(id: number, name: string, phone: string) {
+    this.sql.exec("UPDATE users SET named = CASE WHEN name = ? THEN named ELSE 1 END, name = ?, phone = ? WHERE id = ?", name, name, phone, id);
+  }
   state(id: number): State | null {
     const s = this.one<{ state: string | null }>("SELECT state FROM users WHERE id = ?", id)?.state;
     return s ? JSON.parse(s) : null;
@@ -167,6 +181,24 @@ export class Store {
   setSetting(key: SettingKey, value: string) {
     this.sql.exec("INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value);
   }
+
+  cafeGeo(): Geo | null {
+    const [lat, lon] = this.settings().geo.split(",").map(Number);
+    return lat !== undefined && lon !== undefined ? { lat, lon } : null;
+  }
+
+  // --- Mijozning saqlangan manzillari ---
+  places = (user: number) => this.all<Place>("SELECT id, label, address, lat, lon FROM places WHERE user_id = ? ORDER BY id", user);
+  /** Yangi manzil yoki o'zgarish; joy to'lgan yoki manzil begona bo'lsa false. */
+  savePlace(user: number, p: Omit<Place, "id"> & { id: number | null }): boolean {
+    if (p.id === null) {
+      if (this.places(user).length >= MAX_PLACES) return false;
+      this.sql.exec("INSERT INTO places (user_id, label, address, lat, lon) VALUES (?,?,?,?,?)", user, p.label, p.address, p.lat, p.lon);
+      return true;
+    }
+    return !!this.one("UPDATE places SET label = ?, address = ?, lat = ?, lon = ? WHERE id = ? AND user_id = ? RETURNING id", p.label, p.address, p.lat, p.lon, p.id, user);
+  }
+  deletePlace(user: number, id: number) { this.sql.exec("DELETE FROM places WHERE id = ? AND user_id = ?", id, user); }
 
   // --- Xodimlar ---
   role = (id: number) => this.one<{ role: Role }>("SELECT role FROM staff WHERE user_id = ?", id)?.role;
@@ -281,6 +313,14 @@ export class Store {
   activeOrders = () => this.all(
     `${Store.ORDER} WHERE o.status NOT IN ('done','rejected','cancelled') ORDER BY o.id LIMIT 50`).map(this.toOrder);
   userOrders = (user: number) => this.all(`${Store.ORDER} WHERE o.user_id = ? ORDER BY o.id DESC LIMIT 10`, user).map(this.toOrder);
+  /** Mijozning butun tarixi, yangisidan eskisiga; before: shu raqamdan oldingilari. */
+  orderPage = (user: number, before: number, limit: number) =>
+    this.all(`${Store.ORDER} WHERE o.user_id = ? AND o.id < ? ORDER BY o.id DESC LIMIT ?`, user, before, limit).map(this.toOrder);
+  orderCount = (user: number) => this.one<{ n: number }>("SELECT count(*) n FROM orders WHERE user_id = ?", user)!.n;
+  /** Xarita uchun yetkazish buyurtmalari: from null bo'lsa faollari, aks holda shu vaqtdan beri tushganlari. */
+  deliveries = (from: number | null) => this.all(
+    `${Store.ORDER} WHERE o.type = 'delivery' AND ${from === null ? "o.status NOT IN ('done','rejected','cancelled')" : "o.status NOT IN ('rejected','cancelled') AND o.created_at >= ?"}
+     ORDER BY o.id DESC LIMIT 300`, ...(from === null ? [] : [from])).map(this.toOrder);
   /** Yopilgan buyurtmalar; q: raqam, telefon yoki ism bo'yicha qidiruv. */
   history(q: string): Order[] {
     const digits = q.replace(/\D/g, "");
@@ -389,14 +429,19 @@ export class Store {
   }
 
   // --- Promokodlar ---
-  promos = () => this.all<Promo & { used: number }>(
-    `SELECT code, percent, min_order, (SELECT count(*) FROM orders o WHERE o.promo = p.code AND o.status NOT IN ('rejected','cancelled')) used
+  promos = () => this.all<Promo & { used: number; visible: number }>(
+    `SELECT code, percent, min_order, visible, (SELECT count(*) FROM orders o WHERE o.promo = p.code AND o.status NOT IN ('rejected','cancelled')) used
      FROM promos p ORDER BY created_at DESC`);
-  addPromo(code: string, percent: number, minOrder: number): boolean {
+  addPromo(code: string, percent: number, minOrder: number, visible: boolean): boolean {
     if (this.one("SELECT 1 FROM promos WHERE code = ?", code)) return false;
-    this.sql.exec("INSERT INTO promos VALUES (?,?,?,?)", code, percent, minOrder, this.now());
+    this.sql.exec("INSERT INTO promos (code, percent, min_order, created_at, visible) VALUES (?,?,?,?,?)", code, percent, minOrder, this.now(), visible ? 1 : 0);
     return true;
   }
+  togglePromo(code: string) { this.sql.exec("UPDATE promos SET visible = 1 - visible WHERE code = ?", code); }
+  /** Mijoz profilida: hammaga ochiq kodlar va o'zi ishlatganlari. */
+  userPromos = (user: number) => this.all<Promo & { used: number }>(
+    `SELECT code, percent, min_order, used FROM (SELECT p.*, EXISTS (SELECT 1 FROM orders o WHERE o.user_id = ? AND o.promo = p.code AND o.status NOT IN ('rejected','cancelled')) used FROM promos p)
+     WHERE visible = 1 OR used ORDER BY used, created_at DESC`, user);
   deletePromo(code: string) { this.sql.exec("DELETE FROM promos WHERE code = ?", code); }
   /** Kod bor va mijoz uni hali ishlatmagan bo'lsa qaytaradi. */
   promoFor(user: number, code: string): Promo | null {

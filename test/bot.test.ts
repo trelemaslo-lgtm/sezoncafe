@@ -337,6 +337,53 @@ describe("mini app", () => {
     s.store.moveOrder(1, "rejected");
     expect(await err(a.call(user(ANN), "promo", { code: "SEZON10" }))).toBe("ok");
   }));
+  it("profil: o'zi yozgan ism saqlanadi, tarix sahifalanadi, promokodlar", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    await a.call(user(ANN), "boot", {});
+    expect(await err(a.call(user(ANN), "profile", { name: " ", phone: "901234567" }))).toContain("Ism");
+    await a.call(user(ANN), "profile", { name: "Anora", phone: "90 765 43 21" });
+    expect(await a.call(user(ANN), "boot", {})).toMatchObject({ name: "Anora", phone: "+998907654321" });
+    await a.call({ id: BOB, name: "Eski" }, "profile", { name: "Eski", phone: "901234567" });
+    expect(await a.call({ id: BOB, name: "Yangi" }, "boot", {})).toMatchObject({ name: "Yangi" });
+
+    await a.call(user(OWNER), "a.addPromo", { code: "OCHIQ", percent: 10, min_order: 0, visible: true });
+    await a.call(user(OWNER), "a.addPromo", { code: "YOPIQ", percent: 20, min_order: 0 });
+    expect(await a.call(user(ANN), "promos", {})).toMatchObject([{ code: "OCHIQ", used: false }]);
+    await a.call(user(ANN), "order", order({ promo: "YOPIQ", total: 63000 }));
+    expect(await a.call(user(ANN), "promos", {})).toMatchObject([{ code: "OCHIQ", used: false }, { code: "YOPIQ", used: true }]);
+    await a.call(user(OWNER), "a.togglePromo", { code: "OCHIQ" });
+    expect(await a.call(user(BOB), "promos", {})).toEqual([]);
+
+    for (let i = 0; i < 20; i++) await a.call(user(ANN), "order", order({ key: `more-${1000 + i}` }));
+    const first = await a.call(user(ANN), "history", {}) as any;
+    expect([first.list.length, first.more, first.list[0].id]).toEqual([20, true, 21]);
+    expect(await a.call(user(ANN), "history", { before: first.list.at(-1).id })).toMatchObject({ more: false, list: [{ id: 1 }] });
+    expect(await a.call(user(BOB), "history", {})).toEqual({ more: false, list: [] });
+  }));
+  it("saqlangan manzillar faqat egasiniki, xaritani faqat admin ko'radi", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    const home = { label: "Uy", address: "", lat: 41.3, lon: 69.2 };
+    expect(await err(a.call(user(ANN), "savePlace", { label: "Uy", address: "Chilonzor" }))).toContain("xaritada");
+    expect(await a.call(user(ANN), "savePlace", home)).toMatchObject([{ id: 1, label: "Uy" }]);
+    expect(await err(a.call(user(BOB), "savePlace", { ...home, id: 1, label: "Meniki" }))).toContain("topilmadi");
+    await a.call(user(BOB), "deletePlace", { id: 1 });
+    expect(await a.call(user(ANN), "savePlace", { ...home, id: 1, label: "Ish" })).toMatchObject([{ id: 1, label: "Ish" }]);
+    for (let i = 0; i < 9; i++) await a.call(user(ANN), "savePlace", home);
+    expect(await err(a.call(user(ANN), "savePlace", home))).toContain("10");
+
+    await a.call(user(ANN), "order", order({ address: "", lat: 41.3, lon: 69.2 }));
+    await a.call(user(ANN), "order", order({ key: "key-00002" }));
+    await a.call(user(ANN), "order", order({ key: "key-00003", type: "pickup", total: 60000, lat: 41.3, lon: 69.2 }));
+    for (const m of ["a.map", "a.setGeo", "a.togglePromo"]) expect(await err(a.call(user(ANN), m, home))).toContain("Ruxsat");
+    await a.call(user(OWNER), "a.setGeo", { lat: 41.31, lon: 69.28 });
+    expect(await a.call(user(OWNER), "a.map", { period: "active" })).toMatchObject({ cafe: { lat: 41.31, lon: 69.28 }, missing: 1, orders: [{ id: 1, geo: { lat: 41.3, lon: 69.2 } }] });
+    for (const st of ["accepted", "cooking", "delivering", "done"]) s.store.moveOrder(1, st as any);
+    expect(await a.call(user(OWNER), "a.map", { period: "active" })).toMatchObject({ orders: [] });
+    expect(await a.call(user(OWNER), "a.map", { period: "today" })).toMatchObject({ orders: [{ id: 1, status: "done" }] });
+    expect((await a.call(user(ANN), "history", {}) as any).list[0]).not.toHaveProperty("geo");
+  }));
   it("vaqtga buyurtma, mashhurlar, manzillar, baho", () => withSim(async (s) => {
     await seeded(s);
     const a = api(s);

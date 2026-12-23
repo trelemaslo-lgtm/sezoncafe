@@ -52,7 +52,7 @@ const contactLine = (store: Store) => {
 };
 /** Mijozga buyurtma holati haqida xabar. */
 export const notifyOrder = (api: Api, store: Store, o: Order) =>
-  notify(api, o.user_id, `Buyurtma №${o.id}: <b>${ORDER_STATUS[o.status]}</b>${o.status === "rejected" || o.status === "cancelled" ? contactLine(store) : ""}${o.status === "done" ? "\nIlovadagi «Buyurtmalar» bo'limida baholab qo'ysangiz, xursand bo'lamiz." : ""}`);
+  notify(api, o.user_id, `Buyurtma №${o.id}: <b>${ORDER_STATUS[o.status]}</b>${o.status === "rejected" || o.status === "cancelled" ? contactLine(store) : ""}${o.status === "done" ? "\nIlovadagi «Buyurtma» bo'limida baholab qo'ysangiz, xursand bo'lamiz." : ""}`);
 /** Mijozga bron holati haqida xabar (keldi/kelmadi haqida yozilmaydi). */
 export async function notifyBooking(api: Api, store: Store, b: Booking) {
   if (b.status === "confirmed") await notify(api, b.user_id, `Broningiz tasdiqlandi, kutib qolamiz!\n\n${bookingText(b, false)}`);

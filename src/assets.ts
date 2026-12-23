@@ -14,6 +14,13 @@ import f8 from "../public/app/logo-dark.png";
 import f9 from "../public/app/logo.png";
 import f10 from "../public/app/tokens.css";
 import f11 from "../public/app/wreath.png";
+// @ts-expect-error: fayl kod emas, bayt sifatida olinadi
+import f12 from "../public/app/map.js";
+// @ts-expect-error: fayl kod emas, bayt sifatida olinadi
+import f13 from "../public/app/profile.js";
+import f14 from "../public/app/vendor/leaflet.css";
+// @ts-expect-error: fayl kod emas, bayt sifatida olinadi
+import f15 from "../public/app/vendor/leaflet.js";
 import i0 from "../public/app/icons/admin.webp";
 import i1 from "../public/app/icons/admins.webp";
 import i2 from "../public/app/icons/book.webp";
@@ -28,6 +35,8 @@ import i10 from "../public/app/icons/reviews.webp";
 import i11 from "../public/app/icons/settings.webp";
 import i12 from "../public/app/icons/stats.webp";
 import i13 from "../public/app/icons/tables.webp";
+import i14 from "../public/app/icons/map.webp";
+import i15 from "../public/app/icons/profile.webp";
 
 const TYPES: Record<string, string> = {
   html: "text/html; charset=utf-8",
@@ -52,6 +61,8 @@ const FILES: Record<string, ArrayBuffer> = {
   "icons/settings.webp": i11,
   "icons/stats.webp": i12,
   "icons/tables.webp": i13,
+  "icons/map.webp": i14,
+  "icons/profile.webp": i15,
   "admin.js": f0,
   "app.css": f1,
   "app.js": f2,
@@ -64,6 +75,10 @@ const FILES: Record<string, ArrayBuffer> = {
   "logo.png": f9,
   "tokens.css": f10,
   "wreath.png": f11,
+  "map.js": f12,
+  "profile.js": f13,
+  "vendor/leaflet.css": f14,
+  "vendor/leaflet.js": f15,
 };
 const etags = new Map<string, string>();
 

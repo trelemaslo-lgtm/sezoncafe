@@ -1,26 +1,38 @@
-import { isOwner, reload, render } from "./app.js";
+import { isOwner, reload, render, S } from "./app.js";
+import { mapBox, marker, picker, TASHKENT } from "./map.js";
 import { api, ask, billLines, button, empty, field, h, icon, money, pic, radios, stars, stepper, tag, tg, toast, toggle } from "./lib.js";
 
-const TITLES = Object.fromEntries([["orders", "Buyurtmalar"], ["bookings", "Bronlar"], ["menu", "Menyu"], ["stats", "Hisobot"], ["history", "Tarix"], ["reviews", "Baholar"], ["promos", "Promokodlar"], ["tables", "Stollar"], ["settings", "Sozlamalar"], ["news", "Xabar"], ["admins", "Adminlar"]]);
+const TITLES = Object.fromEntries([["orders", "Buyurtmalar"], ["bookings", "Bronlar"], ["menu", "Menyu"], ["stats", "Hisobot"], ["history", "Tarix"], ["reviews", "Baholar"], ["promos", "Promokodlar"], ["tables", "Stollar"], ["settings", "Sozlamalar"], ["news", "Xabar"], ["admins", "Adminlar"], ["map", "Xarita"]]);
 /** Ichki bo'lim nomi -> 3D ikonka. */
 const ART = { orders: "mine", bookings: "book" };
 const go = (r) => { location.hash = `/admin/${r}`; };
 /** Amalni bajarib, ekranni yangilaydi; xatoda ham yangi holat ko'rinadi. */
 const act = async (method, args) => { try { return await api(method, args); } finally { await render(true); } };
 const LOSING = ["rejected", "cancelled", "no_show"];
-const NEXT = (o, what, method) => o.next.filter((n) => n.status !== "confirmed").map((n) => button(n.label, LOSING.includes(n.status) ? "danger" : "primary grow", async () => {
+/** after: amaldan keyin butun ekran o'rniga faqat shu funksiya yangilaydi. */
+const NEXT = (o, what, method, after) => o.next.filter((n) => n.status !== "confirmed").map((n) => button(n.label, LOSING.includes(n.status) ? "danger" : "primary grow", async () => {
   if (LOSING.includes(n.status) && !(await ask(`${what}: ${n.label.toLowerCase()}?`))) return;
-  await act(method, { id: o.id, status: n.status });
+  const args = { id: o.id, status: n.status };
+  if (!after) return act(method, args);
+  try { await api(method, args); } finally { await after(); }
 }));
 const person = (o) => h("p", { className: "wrap" }, `${o.user}, `, h("a", { href: `tel:${o.phone}` }, o.phone));
 
-const orderCard = (o) => h("article", { className: "card glass" },
+/** Ikki nuqta orasi, km (to'g'ri chiziq bo'yicha). */
+const km = (a, b) => {
+  const r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos(((a.lat + b.lat) / 2) * r), y = (b.lat - a.lat) * r;
+  return (Math.hypot(x, y) * 6371).toFixed(1);
+};
+const route = (g) => h("p", { className: "small wrap" }, S.boot.cafe.geo && `Kafedan to'g'ri chiziqda ${km(S.boot.cafe.geo, g)} km. `, "Yo'l: ",
+  h("a", { href: `https://www.google.com/maps/dir/?api=1&destination=${g.lat},${g.lon}`, target: "_blank", rel: "noreferrer" }, "Google"), ", ",
+  h("a", { href: `https://yandex.com/maps/?rtext=~${g.lat},${g.lon}&rtt=auto`, target: "_blank", rel: "noreferrer" }, "Yandex"));
+const orderCard = (o, after) => h("article", { className: "card glass" },
     h("header", null, h("h3", null, `№${o.id}`), tag(o)), o.due && h("p", { className: "notice" }, `${o.due} ga tayyor bo'lsin`), person(o), billLines(o.lines),
-    h("p", { className: "wrap" }, o.type === "delivery" ? o.address : "Olib ketish", o.map && [" ", h("a", { href: o.map, target: "_blank", rel: "noreferrer" }, "Xaritada ochish")]),
+    h("p", { className: "wrap" }, o.type === "delivery" ? o.address : "Olib ketish"), o.geo && route(o.geo),
     o.comment && h("p", { className: "notice small wrap" }, o.comment), o.stars && stars(o.stars),
     h("dl", { className: "bill" }, o.discount > 0 && h("div", null, h("dt", null, `Chegirma, ${o.promo}`), h("dd", null, `−${money(o.discount)}`)),
       h("div", null, h("dt", null, `${o.at}, ${o.pay === "cash" ? "naqd" : "karta"}`), h("dd", null, h("strong", null, money(o.total))))),
-    h("div", { className: "row" }, NEXT(o, `Buyurtma №${o.id}`, "a.moveOrder")));
+    h("div", { className: "row" }, NEXT(o, `Buyurtma №${o.id}`, "a.moveOrder", after)));
 
 // --- Bosh sahifa ---
 async function home() {
@@ -32,8 +44,78 @@ async function home() {
     h("header", { className: "hero" }, h("p", null, "Bugungi tushum"), h("p", { className: "sum num" }, money(d.revenue)), h("p", null, d.total ? `${d.total} ta buyurtma tushdi` : "Bugun hali buyurtma yo'q")),
     h("div", { className: "tiles two" }, big("orders", d.orders, d.newOrders), big("bookings", d.bookings, d.newBookings)),
     h("div", { className: "panel glass" }, open("orders_open", "Buyurtma qabul qilish", d.orders_open), open("bookings_open", "Bron qabul qilish", d.bookings_open)),
-    h("div", { className: "tiles three" }, Object.entries(TITLES).filter(([k]) => !ART[k]).map(([k, l]) =>
+    h("button", { type: "button", className: "tile wide glass", onclick: () => go("map") }, pic("map", 76), h("span", null, h("strong", null, TITLES.map), h("span", { className: "small muted" }, "Buyurtmachilar qayerda"))),
+    h("div", { className: "tiles three" }, Object.entries(TITLES).filter(([k]) => !ART[k] && k !== "map").map(([k, l]) =>
       h("button", { type: "button", className: "tile glass", onclick: () => go(k) }, pic(k, 56), h("span", null, l)))),
+  ];
+}
+
+// --- Xarita: buyurtmachilar joylashuvi ---
+const seen = { period: "active", open: null };
+const TONE = (o) => (o.status === "new" ? "new" : o.status === "done" ? "done" : "work");
+async function mapScreen(mode) {
+  if (mode === "cafe") return cafePlace();
+  let data = await api("a.map", { period: seen.period }), map, L, layer;
+  const info = h("div", { className: "stack" });
+  /** Bir joydagi buyurtmalar bitta belgi bo'ladi. */
+  const spots = () => {
+    const by = new Map();
+    for (const o of data.orders) {
+      const key = `${o.geo.lat.toFixed(5)},${o.geo.lon.toFixed(5)}`;
+      by.set(key, [...(by.get(key) ?? []), o]);
+    }
+    return [...by];
+  };
+  const drawInfo = () => {
+    const hit = spots().find(([k]) => k === seen.open)?.[1];
+    info.replaceChildren(...[
+      hit ? hit.map((o) => orderCard(o, load)) : h("p", { className: "muted" }, data.orders.length ? "Buyurtmani ochish uchun xaritadagi raqamni bosing." : "Bu davrda joylashuvi belgilangan buyurtma yo'q."),
+      data.missing > 0 && h("p", { className: "notice small" }, `Yana ${data.missing} ta buyurtmada manzil faqat matn bilan yozilgan, shuning uchun u xaritada ko'rinmaydi.`),
+    ].flat().filter(Boolean));
+  };
+  const drawPins = () => {
+    if (!map) return;
+    layer.clearLayers();
+    if (data.cafe) marker(L, data.cafe, "", "cafe", "Kafe").addTo(layer);
+    for (const [key, list] of spots()) {
+      const first = list.find((o) => o.status === "new") ?? list[0];
+      const title = list.map((o) => `Buyurtma №${o.id}, ${o.label}`).join("; ");
+      marker(L, first.geo, list.length > 1 ? `${list.length} ta` : String(first.id), `${TONE(first)} ${key === seen.open ? "picked" : ""}`, title)
+        .setZIndexOffset(key === seen.open ? 1000 : 0).on("click", () => { seen.open = key; drawPins(); drawInfo(); }).addTo(layer);
+    }
+  };
+  const fit = () => {
+    const all = [...data.orders.map((o) => o.geo), data.cafe].filter(Boolean).map((g) => [g.lat, g.lon]);
+    if (map && all.length) map.fitBounds(all, { padding: [48, 56], maxZoom: 15, animate: false });
+  };
+  const load = async () => { data = await api("a.map", { period: seen.period }); drawPins(); drawInfo(); };
+  const box = mapBox("tall", { center: data.cafe ?? TASHKENT, zoom: 11 }, (m, lib) => {
+    map = m; L = lib; layer = L.layerGroup().addTo(m); L.control.zoom({ position: "topright", zoomInTitle: "Yaqinlashtirish", zoomOutTitle: "Uzoqlashtirish" }).addTo(m);
+    drawPins(); fit();
+  });
+  // Butun ekran qayta chizilmaydi: xaritaning turgan joyi va kattaligi saqlanadi.
+  const timer = setInterval(() => { if (!box.isConnected) clearInterval(timer); else if (!document.hidden) load().catch(() => {}); }, 15000);
+  drawInfo();
+  return [
+    radios("", "period", [["active", "Faol"], ["today", "Bugun"], ["month", "30 kun"]], seen.period, async (v) => {
+      seen.period = v; seen.open = null;
+      try { await load(); fit(); } catch (e) { toast(e.message); }
+    }),
+    box,
+    h("ul", { className: "legend small" }, [["new", "Yangi"], ["work", "Jarayonda"], ["done", "Yetkazilgan"], ["cafe", "Kafe"]].map(([k, l]) => h("li", null, h("i", { className: k, ariaHidden: "true" }), l))),
+    info,
+    button([icon("pin"), data.cafe ? "Kafe joyini o'zgartirish" : "Kafe joyini belgilash"], "quiet block", () => go("map/cafe")),
+  ];
+}
+function cafePlace() {
+  let geo = S.boot.cafe.geo;
+  return [
+    h("p", { className: "muted" }, "Xaritani suring, belgi kafe ustida tursin. Mijozlar manzil tanlaganda xarita shu joydan ochiladi."),
+    picker(geo, null, (g) => { geo = g; }),
+    button("Saqlash", "primary block", async () => {
+      if (!geo) return toast("Avval xaritada joyni belgilang.");
+      await api("a.setGeo", geo); await reload(); toast("Saqlandi."); location.replace("#/admin/map");
+    }),
   ];
 }
 
@@ -44,7 +126,7 @@ async function orders() {
   const isNew = (o) => o.status === "new";
   const groups = { all: list, new: list.filter(isNew), work: list.filter((o) => !isNew(o)) };
   const out = h("div", { className: "stack" });
-  const draw = () => out.replaceChildren(...(groups[filter].length ? groups[filter].map(orderCard) : [h("p", { className: "muted" }, "Bu bo'limda hozir buyurtma yo'q.")]));
+  const draw = () => out.replaceChildren(...(groups[filter].length ? groups[filter].map((o) => orderCard(o)) : [h("p", { className: "muted" }, "Bu bo'limda hozir buyurtma yo'q.")]));
   draw();
   return [radios("", "filter", [["all", `Hammasi ${list.length}`], ["new", `Yangi ${groups.new.length}`], ["work", `Jarayonda ${groups.work.length}`]], filter, (v) => { filter = v; draw(); }), out];
 }
@@ -193,7 +275,7 @@ async function history() {
   let wait, last = 0;
   const load = async (q) => {
     const n = ++last, list = await api("a.history", { q });
-    if (n === last) out.replaceChildren(...(list.length ? list.map(orderCard) : [empty("Topilmadi", q ? "Raqam, ism yoki telefon bilan qidiring." : "Yakunlangan buyurtmalar shu yerda saqlanadi.", null, "history")]));
+    if (n === last) out.replaceChildren(...(list.length ? list.map((o) => orderCard(o)) : [empty("Topilmadi", q ? "Raqam, ism yoki telefon bilan qidiring." : "Yakunlangan buyurtmalar shu yerda saqlanadi.", null, "history")]));
   };
   await load("");
   return [h("div", { className: "search" }, h("input", { type: "search", name: "q", maxLength: 60, ariaLabel: "Buyurtma qidirish", placeholder: "Buyurtma raqami, ism yoki telefon", oninput: (e) => {
@@ -212,18 +294,20 @@ async function promos() {
   const list = await api("a.promos");
   const code = h("input", { type: "text", name: "code", maxLength: 20, autocomplete: "off", placeholder: "SEZON10" });
   const min = h("input", { type: "text", name: "min", inputMode: "numeric", value: "0" });
-  let percent = 10;
+  let percent = 10, shown = true;
   return [
-    list.length ? h("ul", { className: "list glass" }, list.map((p) => h("li", { className: "dish" }, h("div", { className: "info" }, h("h3", null, `${p.code}, ${p.percent}%`),
+    list.length ? h("ul", { className: "list glass" }, list.map((p) => h("li", { className: "dish promo" }, h("div", { className: "info" }, h("h3", null, `${p.code}, ${p.percent}%`),
       h("p", { className: "small muted" }, `${p.min_order ? `${money(p.min_order)} dan` : "Har qanday summa"}, ${p.used} marta ishlatilgan`)),
-      button("O'chirish", "danger", async () => { if (await ask(`${p.code} o'chirilsinmi?`)) await act("a.deletePromo", { code: p.code }); }))))
+      toggle(`${p.code}: mijozlar profilida ko'rinsin`, !!p.visible, () => api("a.togglePromo", { code: p.code })), button("O'chirish", "danger", async () => { if (await ask(`${p.code} o'chirilsinmi?`)) await act("a.deletePromo", { code: p.code }); }))))
       : empty("Promokod yo'q", "Kod yarating va mijozlarga tarqating. Har bir mijoz kodni bir marta ishlatadi.", null, "promos"),
+    list.length > 0 && h("p", { className: "small muted" }, "Tugma yoqilgan kod hamma mijozlarning profilida ko'rinadi. O'chirilganini faqat kodni bilgan mijoz ishlatadi."),
     h("section", { className: "form glass" }, field("Kod", code), h("div", { className: "split" }, h("span", null, "Chegirma, %"), stepper(percent, (v) => { percent = v; }, { min: 1, max: 90, label: "Chegirma" })),
       field("Eng kam summa, so'm", min),
+      h("label", { className: "switch" }, "Hamma mijozlar profilida ko'rinsin", toggle("Hamma mijozlar profilida ko'rinsin", true, (v) => { shown = v; })),
       button("Promokod yaratish", "primary block", async () => {
         const m = Number(min.value.replace(/[\s.,]/g, "") || 0);
         if (!Number.isInteger(m) || m < 0) { min.focus(); return toast("Summani raqam bilan yozing."); }
-        await api("a.addPromo", { code: code.value, percent, min_order: m }); await render(true);
+        await api("a.addPromo", { code: code.value, percent, min_order: m, visible: shown }); await render(true);
       })),
   ];
 }
@@ -258,8 +342,8 @@ async function admins(owner) {
 
 export async function adminScreen(section, ...rest) {
   if (!section || !Object.hasOwn(TITLES, section)) return home();
-  const body = await { orders, bookings, menu, tables, settings, stats, history, reviews, promos, news, admins: () => admins(isOwner()) }[section](...rest);
-  const title = rest[0] === "new" ? "Yangi taom" : rest[0] === "item" ? "Taomni tahrirlash" : rest[0] === "cat" ? "Bo'limni tahrirlash" : TITLES[section];
+  const body = await { orders, bookings, menu, tables, settings, stats, history, reviews, promos, news, map: mapScreen, admins: () => admins(isOwner()) }[section](...rest);
+  const title = rest[0] === "new" ? "Yangi taom" : rest[0] === "item" ? "Taomni tahrirlash" : rest[0] === "cafe" ? "Kafe joylashuvi" : rest[0] === "cat" ? "Bo'limni tahrirlash" : TITLES[section];
   return [
     h("header", { className: "subhead" }, h("button", { type: "button", className: "iconbtn glass", ariaLabel: "Orqaga", onclick: () => { location.hash = rest.length ? `/admin/${section}` : "/admin"; } }, icon("back")),
       h("h1", { className: "wrap" }, title), pic(ART[section] ?? section, 48)),

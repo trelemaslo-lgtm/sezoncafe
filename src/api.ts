@@ -54,6 +54,9 @@ const codeArg = (v: unknown) => {
   const c = str(v, 20, "Promokod", 2).toUpperCase();
   return /^[\p{L}\d]+$/u.test(c) ? c : bad("Promokod faqat harf va raqamdan iborat bo'lsin");
 };
+const geoArg = (a: Args) => typeof a.lat === "number" && typeof a.lon === "number" && Math.abs(a.lat) <= 90 && Math.abs(a.lon) <= 180
+  ? { lat: a.lat, lon: a.lon } : null;
+const HISTORY_PAGE = 20;
 const keyArg = (v: unknown) => str(v, 64, "Kalit", 8);
 
 export function createApi(store: Store, tg: Api) {
@@ -67,7 +70,7 @@ export function createApi(store: Store, tg: Api) {
     status: o.status, label: strip(ORDER_STATUS[o.status]), at: fmtDateTime(o.created_at),
     discount: o.discount, promo: o.promo, due: o.due_at && fmtDateTime(o.due_at), stars: o.stars,
     ...(admin
-      ? { user: o.user_name, phone: o.phone, map: o.lat == null ? null : `https://maps.google.com/?q=${o.lat},${o.lon}`,
+      ? { user: o.user_name, phone: o.phone, geo: o.lat == null ? null : { lat: o.lat, lon: o.lon },
           next: nextOrderStatuses(o).map((s) => ({ status: s, label: strip(ORDER_ACTION[s]) })) }
       : { canCancel: o.status === "new" }),
   });
@@ -89,17 +92,31 @@ export function createApi(store: Store, tg: Api) {
         cafe: {
           name: s.name, phone: s.phone, address: s.address, open: s.open_time, close: s.close_time, card: s.card,
           delivery_fee: Number(s.delivery_fee), free_from: Number(s.free_from), min_order: Number(s.min_order),
-          block: store.orderBlock(), bookings: s.bookings_open === "1",
+          block: store.orderBlock(), bookings: s.bookings_open === "1", geo: store.cafeGeo(),
         },
         menu: store.categories(true).map((c) => ({ id: c.id, name: c.name, items: store.items(c.id, true).map(itemView) })),
         cart: Object.fromEntries(store.cart(user).map((l) => [l.item_id, l.qty])),
-        phone: store.user(user)?.phone ?? "",
+        phone: store.user(user)?.phone ?? "", name: store.user(user)?.name ?? "",
+        places: store.places(user), orderCount: store.orderCount(user),
         favorites: store.favorites(user), popular: store.popular(), addresses: store.addresses(user),
         due: store.dueSlots().map((at) => ({ at, label: fmtTime(at) })),
         admin: store.isAdmin(user), owner: role === "owner",
       };
     },
     phone: (_a, user) => store.user(user)?.phone ?? "",
+    profile: (a, user) => store.setProfile(user, str(a.name, 60, "Ism", 1), phoneArg(a.phone)),
+    savePlace: (a, user) => {
+      const geo = geoArg(a) ?? bad("Joyni xaritada belgilang");
+      const place = { id: a.id == null ? null : int(a.id), label: str(a.label, 30, "Nom", 1), address: str(a.address, 300, "Manzil"), ...geo };
+      if (!store.savePlace(user, place)) bad(place.id === null ? "10 tagacha manzil saqlash mumkin, keraksizini o'chiring." : "Manzil topilmadi");
+      return store.places(user);
+    },
+    deletePlace: (a, user) => { store.deletePlace(user, int(a.id)); return store.places(user); },
+    promos: (_a, user) => store.userPromos(user).map((p) => ({ ...p, used: !!p.used })),
+    history: (a, user) => {
+      const list = store.orderPage(user, a.before == null ? Number.MAX_SAFE_INTEGER : int(a.before), HISTORY_PAGE + 1);
+      return { more: list.length > HISTORY_PAGE, list: list.slice(0, HISTORY_PAGE).map((o) => orderView(o, false)) };
+    },
     setCart: (a, user) => store.setCart(user, int(a.item), int(a.qty, 0, 50)),
     favorite: (a, user) => store.setFavorite(user, int(a.item), a.on === true),
     promo: (a, user) => {
@@ -119,8 +136,7 @@ export function createApi(store: Store, tg: Api) {
       const pay = a.pay === "cash" || a.pay === "card" ? a.pay : bad("To'lov turini tanlang");
       const phone = phoneArg(a.phone);
       const comment = str(a.comment, 300, "Izoh");
-      const geo = typeof a.lat === "number" && typeof a.lon === "number" && Math.abs(a.lat) <= 90 && Math.abs(a.lon) <= 180
-        ? { lat: a.lat, lon: a.lon } : null;
+      const geo = geoArg(a);
       let address = "";
       if (type === "delivery") {
         address = str(a.address, 300, "Manzil");
@@ -278,7 +294,18 @@ export function createApi(store: Store, tg: Api) {
     "a.history": (a) => store.history(str(a.q, 60, "Qidiruv")).map((o) => orderView(o, true)),
     "a.promos": () => store.promos(),
     "a.addPromo": (a) => {
-      if (!store.addPromo(codeArg(a.code), int(a.percent, 1, 90), int(a.min_order, 0, 999_999_999))) bad("Bu kod allaqachon bor.");
+      if (!store.addPromo(codeArg(a.code), int(a.percent, 1, 90), int(a.min_order, 0, 999_999_999), a.visible === true)) bad("Bu kod allaqachon bor.");
+    },
+    "a.togglePromo": (a) => store.togglePromo(codeArg(a.code)),
+    /** Buyurtmachilar joylashuvi. missing: manzili faqat matn bilan yozilgan buyurtmalar soni. */
+    "a.map": (a) => {
+      const today = dayStart(store.clock());
+      const list = store.deliveries(a.period === "today" ? today : a.period === "month" ? today - 29 * DAY : null);
+      return { cafe: store.cafeGeo(), missing: list.filter((o) => o.lat == null).length, orders: list.filter((o) => o.lat != null).map((o) => orderView(o, true)) };
+    },
+    "a.setGeo": (a) => {
+      const g = geoArg(a) ?? bad("Joyni xaritada belgilang");
+      store.setSetting("geo", `${g.lat},${g.lon}`);
     },
     "a.deletePromo": (a) => store.deletePromo(codeArg(a.code)),
     "a.reviews": () => {
