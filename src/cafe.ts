@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { Bot } from "grammy";
+import { Bot, GrammyError } from "grammy";
 import type { Update } from "grammy/types";
 import { adminHandlers } from "./admin";
 import { customerHandlers } from "./customer";
@@ -14,6 +14,8 @@ export interface Env {
   BOT_TOKEN: string;
   SETUP_CODE: string;
 }
+
+export const cleanToken = (t: string | undefined) => (t ?? "").trim();
 
 export async function webhookSecret(token: string): Promise<string> {
   const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${token}:webhook`));
@@ -81,12 +83,14 @@ export function createBot(token: string, setupCode: string, store: Store, botInf
 export class Cafe extends DurableObject<Env> {
   store = new Store(this.ctx.storage);
   bot?: Bot<Ctx>;
+  // Nusxalashda qo'shilib qolgan bo'sh joylar tokenni buzmasin.
+  private token = cleanToken(this.env.BOT_TOKEN);
 
   private async ready(): Promise<Bot<Ctx>> {
     if (!this.bot) {
       const saved = await this.ctx.storage.get<{ token: string; me: UserFromGetMe }>("me");
-      const hash = await webhookSecret(this.env.BOT_TOKEN);
-      const bot = createBot(this.env.BOT_TOKEN, this.env.SETUP_CODE, this.store, saved?.token === hash ? saved.me : undefined);
+      const hash = await webhookSecret(this.token);
+      const bot = createBot(this.token, this.env.SETUP_CODE, this.store, saved?.token === hash ? saved.me : undefined);
       if (!bot.isInited()) {
         await bot.init();
         await this.ctx.storage.put("me", { token: hash, me: bot.botInfo });
@@ -101,10 +105,19 @@ export class Cafe extends DurableObject<Env> {
   }
 
   /** Telegram'ga webhook manzilini bildiradi. Qayta chaqirish xavfsiz. */
-  async setup(origin: string): Promise<{ username: string; hasOwner: boolean }> {
-    const bot = await this.ready();
+  async setup(origin: string): Promise<{ username: string; hasOwner: boolean } | { problem: "format" | "rejected" | "network" }> {
+    if (!/^\d+:[\w-]{30,}$/.test(this.token)) return { problem: "format" };
+    let bot: Bot<Ctx>;
+    try {
+      bot = await this.ready();
+    } catch (e) {
+      // Token hech qachon logga yozilmaydi, faqat Telegram javobi.
+      const rejected = e instanceof GrammyError;
+      console.error("getMe failed:", rejected ? `${e.error_code} ${e.description}` : e instanceof Error ? e.name : "unknown");
+      return { problem: rejected ? "rejected" : "network" };
+    }
     await bot.api.setWebhook(`${origin}/webhook`, {
-      secret_token: await webhookSecret(this.env.BOT_TOKEN), allowed_updates: ["message", "callback_query"],
+      secret_token: await webhookSecret(this.token), allowed_updates: ["message", "callback_query"],
     });
     await bot.api.setMyCommands([{ command: "start", description: "Bosh menyu" }]);
     return { username: bot.botInfo.username ?? "", hasOwner: this.store.hasOwner() };

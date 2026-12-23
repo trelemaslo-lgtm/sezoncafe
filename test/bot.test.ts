@@ -265,4 +265,9 @@ describe("worker", () => {
     expect((await post(await webhookSecret("1:test"))).status).toBe(200);
     expect((await fetcher.fetch("https://x/")).status).toBe(200);
   });
+  it("tokenga o'xshamaydigan qiymatni /setup tushuntiradi", async () => {
+    const r = await fetcher.fetch("https://x/setup");
+    expect(r.status).toBe(502);
+    expect(await r.text()).toContain("tokenga o'xshamaydi");
+  });
 });
