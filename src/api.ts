@@ -1,9 +1,9 @@
 import { type Api, InputFile } from "grammy";
 import { bookingAdminKeyboard, BOOKING_ACTION, notifyBooking, notifyOrder, ORDER_ACTION, orderAdminKeyboard, parseSetting, SETTINGS } from "./admin";
 import { MAX_GUESTS, orderProblem } from "./customer";
-import { BOOKING_STATUS, bookingText, esc, money, ORDER_STATUS, orderText, parsePhone, receiptText } from "./format";
+import { BOOKING_STATUS, bookingText, esc, money, orderStatus, orderText, parsePhone, receiptText } from "./format";
 import {
-  BADGES, type Booking, type BookingStatus, type Item, nextBookingStatuses, nextOrderStatuses, type Order, type OrderStatus, type SettingKey, type Store,
+  BADGES, type Booking, type BookingStatus, type Item, type ItemOption, type Part, nextBookingStatuses, nextOrderStatuses, type Order, type OrderStatus, type SettingKey, type Store,
 } from "./store";
 import { DAY, dayLabel, dayStart, fmtDate, fmtDateTime, fmtTime } from "./time";
 import { notify, notifyAdmins } from "./ui";
@@ -57,17 +57,23 @@ const codeArg = (v: unknown) => {
 const geoArg = (a: Args) => typeof a.lat === "number" && typeof a.lon === "number" && Math.abs(a.lat) <= 90 && Math.abs(a.lon) <= 180
   ? { lat: a.lat, lon: a.lon } : null;
 const HISTORY_PAGE = 20;
+const optsArg = (v: unknown) => (v == null || v === "" ? "" : typeof v === "string" && /^\d{1,4}(\.\d{1,4}){0,30}$/.test(v)
+  ? [...new Set(v.split(".").map(Number))].sort((a, b) => a - b).join(".") : bad("Noto'g'ri qo'shimcha"));
+const listArg = (v: unknown, max: number, what: string): Args[] =>
+  Array.isArray(v) && v.length <= max ? v.map((x) => (x ?? {}) as Args) : bad(`${what} juda ko'p`);
 const keyArg = (v: unknown) => str(v, 64, "Kalit", 8);
 
 export function createApi(store: Store, tg: Api) {
   const itemView = (i: Item) => ({
     id: i.id, category_id: i.category_id, name: i.name, price: i.price, description: i.description, available: !!i.available, badges: i.badges ? i.badges.split(",") : [],
+    options: store.options(i),
+    parts: store.parts(i).map((p) => { const x = store.item(p.item); return { id: p.item, qty: p.qty, name: x?.name ?? "O'chirilgan taom", price: x?.price ?? 0, available: !!x?.available }; }),
     photo: i.photo ? `/photo/${i.id}?v=${i.photo.slice(-10)}` : null,
   });
   const strip = (label: string) => label.replace(/^\P{L}+/u, "");
   const orderView = (o: Order, admin: boolean) => ({
-    id: o.id, type: o.type, address: o.address, comment: o.comment, pay: o.pay, lines: o.lines, delivery_fee: o.delivery_fee, total: o.total,
-    status: o.status, label: strip(ORDER_STATUS[o.status]), at: fmtDateTime(o.created_at),
+    id: o.id, type: o.type, address: o.address, table: o.table_name, comment: o.comment, pay: o.pay, lines: o.lines, delivery_fee: o.delivery_fee, total: o.total,
+    status: o.status, label: strip(orderStatus(o)), at: fmtDateTime(o.created_at),
     discount: o.discount, promo: o.promo, due: o.due_at && fmtDateTime(o.due_at), stars: o.stars,
     ...(admin
       ? { user: o.user_name, phone: o.phone, geo: o.lat == null ? null : { lat: o.lat, lon: o.lon },
@@ -85,7 +91,7 @@ export function createApi(store: Store, tg: Api) {
   type Handler = (a: Args, user: number) => unknown;
 
   const customer: Record<string, Handler> = {
-    boot: (_a, user) => {
+    boot: (a, user) => {
       const s = store.settings();
       const role = store.role(user);
       return {
@@ -95,7 +101,8 @@ export function createApi(store: Store, tg: Api) {
           block: store.orderBlock(), bookings: s.bookings_open === "1", geo: store.cafeGeo(),
         },
         menu: store.menu().map((c) => ({ id: c.id, name: c.name, items: c.items.map(itemView) })),
-        cart: Object.fromEntries(store.cart(user).map((l) => [l.item_id, l.qty])),
+        table: typeof a.table === "string" ? store.tableByToken(a.table)?.name ?? null : null,
+        cart: Object.fromEntries(store.cart(user).map((l) => [l.opts ? `${l.item_id}:${l.opts}` : l.item_id, l.qty])),
         phone: store.user(user)?.phone ?? "", name: store.user(user)?.name ?? "",
         places: store.places(user), orderCount: store.orderCount(user),
         favorites: store.favorites(user), popular: store.popular(), addresses: store.addresses(user),
@@ -117,7 +124,7 @@ export function createApi(store: Store, tg: Api) {
       const list = store.orderPage(user, a.before == null ? Number.MAX_SAFE_INTEGER : int(a.before), HISTORY_PAGE + 1);
       return { more: list.length > HISTORY_PAGE, list: list.slice(0, HISTORY_PAGE).map((o) => orderView(o, false)) };
     },
-    setCart: (a, user) => store.setCart(user, int(a.item), int(a.qty, 0, 50)),
+    setCart: (a, user) => store.setCart(user, int(a.item), int(a.qty, 0, 50), optsArg(a.opts)),
     favorite: (a, user) => store.setFavorite(user, int(a.item), a.on === true),
     promo: (a, user) => {
       const p = store.promoFor(user, codeArg(a.code));
@@ -132,9 +139,11 @@ export function createApi(store: Store, tg: Api) {
       const key = keyArg(a.key);
       const again = store.orderByKey(user, key);
       if (again) return orderView(again, false);
-      const type = a.type === "delivery" || a.type === "pickup" ? a.type : bad("Qanday olishingizni tanlang");
+      const type = a.type === "delivery" || a.type === "pickup" || a.type === "table" ? a.type : bad("Qanday olishingizni tanlang");
       const pay = a.pay === "cash" || a.pay === "card" ? a.pay : bad("To'lov turini tanlang");
-      const phone = phoneArg(a.phone);
+      const table = type === "table" ? store.tableByToken(str(a.table, 64, "Stol"))?.name ?? bad("Stol topilmadi. QR kodni qayta skanerlang.") : undefined;
+      // Stolda o'tirgan mehmon raqamini yozmasa ham bo'ladi.
+      const phone = table && !a.phone ? "" : phoneArg(a.phone);
       const comment = str(a.comment, 300, "Izoh");
       const geo = geoArg(a);
       let address = "";
@@ -148,24 +157,24 @@ export function createApi(store: Store, tg: Api) {
       if (!Array.isArray(a.lines) || a.lines.length > 100) bad("Savat noto'g'ri");
       const lines = (a.lines as unknown[]).map((l) => {
         const x = (l ?? {}) as Args;
-        return { item: int(x.item), qty: int(x.qty, 1, 50) };
+        return { item: int(x.item), qty: int(x.qty, 1, 50), opts: optsArg(x.opts) };
       });
       // Bu yerdan createOrder'gacha await yo'q: tekshiruv va yaratish bir butun.
       store.clearCart(user);
-      for (const l of lines) store.setCart(user, l.item, l.qty);
-      const problem = orderProblem(store, user);
+      for (const l of lines) store.setCart(user, l.item, l.qty, l.opts);
+      const problem = orderProblem(store, user, type);
       if (problem) bad(problem);
       const cart = store.cart(user);
-      if (cart.length !== new Set(lines.map((l) => l.item)).size) throw new ApiError("Ba'zi taomlar tugab qoldi. Savatni tekshirib, qayta yuboring.", 409);
+      if (cart.length !== new Set(lines.map((l) => `${l.item}:${l.opts}`)).size) throw new ApiError("Ba'zi taomlar tugab qoldi. Savatni tekshirib, qayta yuboring.", 409);
       if (due && !store.dueSlots().includes(due)) throw new ApiError("Tanlangan vaqt endi mavjud emas, boshqasini tanlang.", 409);
       const promo = code ? store.promoFor(user, code) : null;
       const { sum } = store.totals(cart, type);
       if (code && !promo) bad("Promokod endi ishlamaydi, uni olib tashlang.");
       if (promo && sum < promo.min_order) bad(`Promokod ${money(promo.min_order)} dan boshlab ishlaydi.`);
       if (store.totals(cart, type, promo).total !== a.total) throw new ApiError("Narx o'zgardi. Yangi hisobni tekshirib, qayta yuboring.", 409);
-      store.setPhone(user, phone);
+      if (phone) store.setPhone(user, phone);
       store.setState(user, null);
-      const o = store.createOrder(user, { k: "order", step: "confirm", type, pay, phone, comment, address, due, promo: promo?.code, ...(type === "delivery" && geo ? geo : {}) }, key);
+      const o = store.createOrder(user, { k: "order", step: "confirm", type, pay, phone, comment, address, due, table, promo: promo?.code, ...(type === "delivery" && geo ? geo : {}) }, key);
       await notifyAdmins(tg, store, orderText(o, true), orderAdminKeyboard(o));
       await notify(tg, user, receiptText(o, store.settings().name));
       return orderView(o, false);
@@ -247,8 +256,24 @@ export function createApi(store: Store, tg: Api) {
     "a.saveItem": (a) => {
       const name = str(a.name, 60, "Nom", 1), price = priceArg(a.price), description = str(a.description, 700, "Tavsif");
       let id: number;
+      // Hammasi yozishdan oldin tekshiriladi, aks holda taom yarim saqlanib qoladi.
+      let options: ItemOption[] | undefined, parts: Part[] | undefined;
+      if (a.options !== undefined) {
+        const rows = listArg(a.options, 30, "Qo'shimchalar");
+        let next = Math.max(0, ...rows.map((o) => (typeof o.id === "number" ? int(o.id, 1, 9999) : 0)));
+        options = rows.map((o) => ({ id: typeof o.id === "number" ? o.id : ++next, kind: o.kind === "size" ? "size" : "extra", name: str(o.name, 40, "Qo'shimcha nomi", 1), price: int(o.price, 0, 99_999_999) }));
+        if (new Set(options.map((o) => o.id)).size !== options.length) bad("Qo'shimchalar noto'g'ri");
+      }
+      if (a.parts !== undefined) {
+        parts = listArg(a.parts, 15, "Kombo tarkibi").map((p) => ({ item: int(p.item), qty: int(p.qty, 1, 20) }));
+        if (parts.reduce((n, p) => n + p.qty, 0) < 2) bad("Komboga kamida ikkita taom qo'shing");
+        for (const p of parts) {
+          const x = store.item(p.item) ?? bad("Kombodagi taom topilmadi");
+          if (x.id === a.id || store.parts(x).length) bad("Kombo ichiga boshqa kombo qo'shib bo'lmaydi");
+        }
+      }
       if (a.id == null) {
-        const cat = int(a.category);
+        const cat = a.category == null && Array.isArray(a.parts) ? store.comboCategory().id : int(a.category);
         if (!store.category(cat)) bad("Bo'lim topilmadi");
         id = store.addItem(cat, name, price).id;
       } else {
@@ -259,6 +284,8 @@ export function createApi(store: Store, tg: Api) {
       }
       store.updateItem(id, "description", description);
       if (Array.isArray(a.badges)) store.updateItem(id, "badges", BADGES.filter((b) => (a.badges as unknown[]).includes(b)).join(","));
+      if (options) store.updateItem(id, "options", JSON.stringify(options));
+      if (parts) store.updateItem(id, "parts", JSON.stringify(parts));
       if (a.dropPhoto === true) store.updateItem(id, "photo", null);
       return id;
     },
@@ -332,6 +359,17 @@ export function createApi(store: Store, tg: Api) {
       if (!h && store.role(user.id) === "owner") h = own(owner, method);
       if (!h) throw new ApiError("Ruxsat yo'q", 403);
       return h(args, user.id);
+    },
+    /** path: "photo/<taom>" yoki "qr/<stol>". */
+    async upload(user: number, path: string, bytes: Uint8Array): Promise<void> {
+      if (!store.isAdmin(user)) throw new ApiError("Ruxsat yo'q", 403);
+      const [kind, id] = path.split("/");
+      return kind === "qr" ? this.sendQr(user, Number(id), bytes) : this.uploadPhoto(user, Number(id), bytes);
+    },
+    /** Chop etish uchun QR kartani adminning chatiga fayl qilib yuboradi (ilovadan fayl yuklab olish hamma telefonda ham ishlamaydi). */
+    async sendQr(user: number, tableId: number, bytes: Uint8Array): Promise<void> {
+      const t = store.table(tableId) ?? bad("Stol topilmadi");
+      await tg.sendDocument(user, new InputFile(bytes, `stol-qr-${t.id}.png`), { caption: `${t.name}: chop etib, stolga qo'ying.` });
     },
     /** Rasm Telegram'da saqlanadi: adminga ovozsiz yuborib file_id olinadi, xabar darhol o'chiriladi. */
     async uploadPhoto(user: number, itemId: number, bytes: Uint8Array): Promise<void> {

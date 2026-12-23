@@ -353,6 +353,67 @@ describe("mini app", () => {
     await a.call(user(ANN), "order", order());
     expect(s.to(ANN)).toContain("Xaridingiz uchun rahmat");
   }));
+  it("porsiya va qo'shimchalar narxga qo'shiladi, bitta taom ikki xil qatorda turadi", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    const options = [{ kind: "size", name: "Katta", price: 10000 }, { kind: "size", name: "Juda katta", price: 20000 }, { kind: "extra", name: "Sous", price: 3000 }];
+    const save = { id: 1, name: "Osh", price: 30000, description: "" };
+    await a.call(user(OWNER), "a.saveItem", { ...save, options });
+    const lines = [{ item: 1, qty: 1, opts: "" }, { item: 1, qty: 2, opts: "3.1" }];
+    expect(await err(a.call(user(ANN), "order", order({ lines: [{ item: 1, qty: 1, opts: "1.2" }], total: 60000 })))).toContain("bo'sh");
+    expect(await err(a.call(user(ANN), "order", order({ lines: [{ item: 1, qty: 1, opts: "9" }], total: 45000 })))).toContain("bo'sh");
+    expect(await err(a.call(user(ANN), "order", order({ lines, total: 105000 })))).toContain("Narx");
+    await a.call(user(ANN), "order", order({ lines, total: 30000 + 2 * 43000 + 15000 }));
+    expect(s.store.order(1)!.lines).toMatchObject([{ price: 30000, qty: 1 }, { price: 43000, qty: 2, opts: "1.3", with: "Katta, Sous" }]);
+    expect(s.to(OWNER)).toContain("Katta, Sous");
+    await a.call(user(ANN), "setCart", { item: 1, qty: 2, opts: "3.1" });
+    expect(await a.call(user(ANN), "boot", {})).toMatchObject({ cart: { "1:1.3": 2 } });
+    // Tahrirlashda eski qo'shimchaning raqami o'zgarmaydi, o'chirilgani savatdan chiqadi.
+    await a.call(user(OWNER), "a.saveItem", { ...save, options: [{ id: 3, kind: "extra", name: "Sous", price: 4000 }, { kind: "extra", name: "Non", price: 0 }] });
+    expect(s.store.options(s.store.item(1)!).map((o) => o.id)).toEqual([3, 4]);
+    expect(s.store.cart(ANN)).toEqual([]);
+  }));
+  it("kombo: tarkibi tugasa u ham tugaydi, ichiga kombo solinmaydi", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    const save = (x: object) => a.call(user(OWNER), "a.saveItem", { price: 9000, description: "", ...x });
+    await save({ category: 1, name: "Choy" });
+    expect(await err(save({ category: null, name: "Bitta", parts: [{ item: 1, qty: 1 }] }))).toContain("ikkita");
+    await save({ category: null, name: "Tushlik", price: 35000, parts: [{ item: 1, qty: 1 }, { item: 2, qty: 2 }] });
+    expect(await err(save({ category: null, name: "Ikki", parts: [{ item: 3, qty: 2 }] }))).toContain("kombo");
+    const combo = async () => ((await a.call(user(ANN), "boot", {}) as any).menu as any[])[0];
+    expect(await combo()).toMatchObject({ name: "Kombolar", items: [{ id: 3, available: true, parts: [{ name: "Osh <palov>", price: 30000 }, { name: "Choy", qty: 2 }] }] });
+    const lines = [{ item: 3, qty: 1 }];
+    await a.call(user(ANN), "order", order({ lines, total: 50000 }));
+    expect(s.store.order(1)!.lines).toMatchObject([{ name: "Tushlik", with: "Osh <palov>, Choy × 2" }]);
+    s.store.toggleItem(2);
+    expect((await combo()).items[0].available).toBe(false);
+    expect(await err(a.call(user(ANN), "order", order({ key: "key-00002", lines, total: 50000 })))).not.toBe("ok");
+    s.store.toggleItem(2); s.store.deleteItem(2);
+    expect((await combo()).items[0].available).toBe(false);
+  }));
+  it("stol QR kodi: buyurtma stol nomi bilan, telefonsiz va yetkazishsiz", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    const { token } = s.store.tables()[0]!;
+    expect(token).toMatch(/^[0-9a-f]{16}$/);
+    await s.send(ANN, `/start t_${token}`);
+    expect(JSON.stringify(s.calls)).toContain(`https://x/app/?table=${token}`);
+    expect(await a.call(user(ANN), "boot", { table: token })).toMatchObject({ table: "Stol 1" });
+    expect(await a.call(user(ANN), "boot", { table: "yolgon" })).toMatchObject({ table: null });
+    s.store.setSetting("min_order", "500000");
+    const at = { type: "table", phone: "", address: "", total: 60000 };
+    expect(await err(a.call(user(ANN), "order", order({ ...at, table: "yolgon" })))).toContain("Stol");
+    s.calls = [];
+    await a.call(user(ANN), "order", order({ ...at, table: token }));
+    expect(s.to(OWNER)).toContain("Stol 1");
+    expect(s.store.order(1)).toMatchObject({ table_name: "Stol 1", delivery_fee: 0, phone: "" });
+    for (const st of ["accepted", "cooking", "ready"]) await a.call(user(OWNER), "a.moveOrder", { id: 1, status: st });
+    expect(s.to(ANN)).toContain("stolga olib kelinmoqda");
+    await a.upload(OWNER, "qr/1", new Uint8Array([1]));
+    expect(s.calls.at(-1)).toMatchObject({ method: "sendDocument", chat_id: OWNER });
+    expect(await err(a.upload(ANN, "qr/1", new Uint8Array([1])))).toContain("Ruxsat");
+  }));
   it("profil: o'zi yozgan ism saqlanadi, tarix sahifalanadi, promokodlar", () => withSim(async (s) => {
     await seeded(s);
     const a = api(s);

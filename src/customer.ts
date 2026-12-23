@@ -1,21 +1,21 @@
 import { type Bot, InlineKeyboard, Keyboard } from "grammy";
 import { orderAdminKeyboard, bookingAdminKeyboard } from "./admin";
 import { bookingText, esc, linesText, money, orderText, parsePhone, PAY, receiptText } from "./format";
-import type { BookState, OrderState, Store } from "./store";
+import type { BookState, OrderState, OrderType, Store } from "./store";
 import { dayLabel, fmtDateTime, fmtTime } from "./time";
 import { B, type Ctx, HTML, mainKeyboard, notifyAdmins, show } from "./ui";
 
 export const MAX_GUESTS = 50;
 
 /** Buyurtma berib bo'lmasa sababini qaytaradi. */
-export const orderProblem = (store: Store, user: number): string | null => {
+export const orderProblem = (store: Store, user: number, type: OrderType = "pickup"): string | null => {
   const s = store.settings();
   const block = store.orderBlock();
   if (block === "off") return "Hozircha buyurtma qabul qilmayapmiz. Birozdan keyin urinib ko'ring.";
   if (block === "closed") return `Hozir yopiqmiz. Ish vaqti: ${s.open_time}–${s.close_time}.`;
   const lines = store.cart(user);
   if (!lines.length) return "Savat bo'sh.";
-  const min = Number(s.min_order);
+  const min = type === "table" ? 0 : Number(s.min_order);
   const { sum } = store.totals(lines, "pickup");
   return sum < min ? `Eng kam buyurtma: ${money(min)}. Sizda: ${money(sum)}.` : null;
 };
@@ -48,7 +48,7 @@ export function customerHandlers(bot: Bot<Ctx>, store: Store) {
   });
 
   const itemKeyboard = (user: number, item: number, cat: number) => {
-    const qty = store.cart(user).find((l) => l.item_id === item)?.qty ?? 0;
+    const qty = store.cart(user).find((l) => l.item_id === item && !l.opts)?.qty ?? 0;
     const kb = new InlineKeyboard();
     if (qty) kb.text("➖", `c:sub:${item}`).text(`${qty} ta`, "c:noop").text("➕", `c:add:${item}`);
     else kb.text("🛒 Savatga qo'shish", `c:add:${item}`);
@@ -57,7 +57,8 @@ export function customerHandlers(bot: Bot<Ctx>, store: Store) {
   bot.callbackQuery(/^c:item:(\d+)$/, async (ctx) => {
     const i = store.orderable(Number(ctx.match[1]));
     if (!i) { ctx.toast = "Bu taom hozir mavjud emas"; return; }
-    const text = [`<b>${esc(i.name)}</b>`, i.description && esc(i.description), money(i.price)].filter(Boolean).join("\n\n");
+    const text = [`<b>${esc(i.name)}</b>`, i.description && esc(i.description), store.partsText(i) && `Tarkibi: ${esc(store.partsText(i))}`, money(i.price),
+      i.options !== "[]" && "Porsiya va qo'shimchalarni ilovada tanlaysiz."].filter(Boolean).join("\n\n");
     const kb = itemKeyboard(ctx.from.id, i.id, i.category_id);
     if (i.photo) await ctx.replyWithPhoto(i.photo, { caption: text, parse_mode: "HTML", reply_markup: kb });
     else await show(ctx, text, kb);
@@ -77,14 +78,17 @@ export function customerHandlers(bot: Bot<Ctx>, store: Store) {
     const lines = store.cart(ctx.from!.id);
     if (!lines.length) return show(ctx, "🛒 Savat bo'sh.", new InlineKeyboard().text(B.menu, "c:menu"));
     const kb = new InlineKeyboard();
-    for (const l of lines) kb.text("➖", `c:csub:${l.item_id}`).text(`${l.name} × ${l.qty}`, "c:noop").text("➕", `c:cadd:${l.item_id}`).row();
+    for (const l of lines) {
+      const id = l.opts ? `${l.item_id}:${l.opts}` : l.item_id;
+      kb.text("➖", `c:csub:${id}`).text(`${l.name} × ${l.qty}`, "c:noop").text("➕", `c:cadd:${id}`).row();
+    }
     kb.text("🗑 Tozalash", "c:clear").text(B.menu, "c:menu").row().text("✅ Buyurtma berish", "c:checkout");
     return show(ctx, `🛒 <b>Savat</b>\n\n${linesText(lines)}\n\n<b>Taomlar: ${money(store.totals(lines, "pickup").sum)}</b>`, kb);
   };
   bot.hears(B.cart, sendCart);
   bot.callbackQuery("c:cart", sendCart);
-  bot.callbackQuery(/^c:c(add|sub):(\d+)$/, (ctx) => {
-    store.changeCart(ctx.from.id, Number(ctx.match[2]), ctx.match[1] === "add" ? 1 : -1);
+  bot.callbackQuery(/^c:c(add|sub):(\d+)(?::([\d.]+))?$/, (ctx) => {
+    store.changeCart(ctx.from.id, Number(ctx.match[2]), ctx.match[1] === "add" ? 1 : -1, ctx.match[3]);
     return sendCart(ctx);
   });
   bot.callbackQuery("c:clear", (ctx) => { store.clearCart(ctx.from.id); return sendCart(ctx); });

@@ -18,9 +18,10 @@ import f11 from "../public/app/wreath.png";
 import f12 from "../public/app/map.js";
 // @ts-expect-error: fayl kod emas, bayt sifatida olinadi
 import f13 from "../public/app/profile.js";
-import f14 from "../public/app/vendor/leaflet.css";
-// @ts-expect-error: fayl kod emas, bayt sifatida olinadi
-import f15 from "../public/app/vendor/leaflet.js";
+import f14 from "../public/app/vendor/maplibre-gl.css";
+import f15 from "../public/app/vendor/maplibre-gl.mjs";
+import f16 from "../public/app/vendor/maplibre-gl-worker.mjs";
+import f17 from "../public/app/vendor/qrcode.mjs";
 import i0 from "../public/app/icons/admin.webp";
 import i1 from "../public/app/icons/admins.webp";
 import i2 from "../public/app/icons/book.webp";
@@ -42,6 +43,7 @@ const TYPES: Record<string, string> = {
   html: "text/html; charset=utf-8",
   css: "text/css; charset=utf-8",
   js: "text/javascript; charset=utf-8",
+  mjs: "text/javascript; charset=utf-8",
   webp: "image/webp",
   png: "image/png",
   woff2: "font/woff2",
@@ -77,8 +79,10 @@ const FILES: Record<string, ArrayBuffer> = {
   "wreath.png": f11,
   "map.js": f12,
   "profile.js": f13,
-  "vendor/leaflet.css": f14,
-  "vendor/leaflet.js": f15,
+  "vendor/maplibre-gl.css": f14,
+  "vendor/maplibre-gl.mjs": f15,
+  "vendor/maplibre-gl-worker.mjs": f16,
+  "vendor/qrcode.mjs": f17,
 };
 const etags = new Map<string, string>();
 

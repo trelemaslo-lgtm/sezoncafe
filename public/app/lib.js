@@ -18,6 +18,7 @@ const PATHS = {
   back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", target: "M12 3v3M12 18v3M3 12h3M18 12h3M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z", edit: "M5 19h3L19 8l-3-3L5 16z",
   heart: "M12 20s-7.500-4.600-7.500-10.200A4.200 4.200 0 0 1 12 7.300a4.200 4.200 0 0 1 7.500 2.500C19.500 15.400 12 20 12 20z",
   star: "M12 4l2.500 5.200 5.700.8-4.100 4 1 5.700-5.100-2.700-5.100 2.700 1-5.700-4.100-4 5.700-.8z",
+  combo: "M4 13h16M6 13a6 6 0 0 1 12 0M5 17h14M12 7V5", close: "M6 6l12 12M18 6L6 18",
   flame: "M12 3c1 3.500 5 5.500 5 10.500a5 5 0 0 1-10 0c0-2 .8-3.300 2-4.500.2 1.500.9 2.300 1.700 2.600C10.500 8.500 11 5.500 12 3z", spark: "M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z", crown: "M4 18h16M4.500 15L4 7l4.500 3.500L12 5l3.500 5.500L20 7l-.5 8z",
   plus: "M12 6v12M6 12h12", minus: "M6 12h12", pin: "M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zM12 8v4M10 10h4",
 };
@@ -103,7 +104,10 @@ export const ask = (text) => new Promise((ok) =>
 const BADGE = { best: ["Best", "crown"], hot: ["Hot", "flame"], zor: ["Zo'r", "star"], new: ["Yangilik", "spark"] };
 export const BADGE_LABELS = Object.entries(BADGE).map(([k, [label]]) => [k, label]);
 /** Taom rasmidagi belgilar. */
-export const badges = (i) => i.badges.length > 0 && h("div", { className: "badges" }, i.badges.map((k) => h("span", { className: `badge b-${k}` }, icon(BADGE[k][1]), BADGE[k][0])));
+export const badges = (i) => (i.badges.length > 0 || i.parts.length > 0) && h("div", { className: "badges" }, i.parts.length > 0 && h("span", { className: "badge b-combo" }, icon("combo"), "Kombo"), i.badges.map((k) => h("span", { className: `badge b-${k}` }, icon(BADGE[k][1]), BADGE[k][0])));
+
+/** Buyurtma qayerga: manzil, stol nomi yoki olib ketish. */
+export const place = (o) => (o.type === "delivery" ? o.address : o.type === "table" ? o.table : "Olib ketish");
 
 /** Chek oynasi: buyurtmadan keyin va buyurtma kartasidan ochiladi. fresh: yangi buyurtma, barglar yog'adi. */
 export function receipt(o, cafe, logo, fresh) {
@@ -116,7 +120,7 @@ export function receipt(o, cafe, logo, fresh) {
       h("div", { className: "cut goods" }, billLines(o.lines)),
       h("dl", { className: "bill cut" }, o.lines.length > 1 && row("Taomlar", money(sum)),
         o.type === "delivery" && row("Yetkazish", o.delivery_fee ? money(o.delivery_fee) : "bepul"), o.discount > 0 && row(`Chegirma, ${o.promo}`, `−${money(o.discount)}`), row("Jami", money(o.total), "total")),
-      h("p", { className: "small muted wrap" }, o.type === "delivery" ? `Manzil: ${o.address}` : "Olib ketish"),
+      h("p", { className: "small muted wrap" }, o.type === "delivery" ? `Manzil: ${o.address}` : place(o)),
       h("p", { className: "wish" }, "Yoqimli ishtaha!"), h("p", { className: "small muted wrap" }, [cafe.name, cafe.phone].filter(Boolean).join(", ")))),
     h("div", { className: "row" }, button("Yopish", "primary", () => box.close())));
   box.addEventListener("click", (e) => e.target === box && box.close());
@@ -174,6 +178,6 @@ export const skeleton = (n = 4) => h("div", { className: "stack", ariaBusy: "tru
 
 const GOOD = ["confirmed", "done"], LOST = ["rejected", "cancelled", "no_show"];
 export const tag = (o) => h("span", { className: `tag ${o.status === "new" ? "new" : GOOD.includes(o.status) ? "good" : LOST.includes(o.status) ? "lost" : ""}` }, o.label);
-export const billLines = (lines) => h("ul", null, lines.map((l) => h("li", null, h("span", { className: "wrap" }, `${l.name} × ${l.qty}`), h("span", { className: "price" }, money(l.price * l.qty)))));
+export const billLines = (lines) => h("ul", null, lines.map((l) => h("li", null, h("span", { className: "wrap" }, `${l.name} × ${l.qty}`, l.with && h("span", { className: "with small muted" }, l.with)), h("span", { className: "price" }, money(l.price * l.qty)))));
 
 export const stars = (n) => h("span", { className: "rated", role: "img", ariaLabel: `${n} yulduz` }, Array.from({ length: n }, () => icon("star")));

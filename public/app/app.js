@@ -1,16 +1,28 @@
 import { adminScreen } from "./admin.js";
 import { preview } from "./map.js";
 import { pinScreen, profileScreen } from "./profile.js";
-import { api, ask, badges, billLines, button, calm, celebrate, empty, field, fly, h, icon, inTelegram, money, pic, pop, radios, receipt, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
+import { api, ask, badges, billLines, button, calm, celebrate, empty, field, fly, h, icon, inTelegram, money, pic, place, pop, radios, receipt, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view");
-/** boot: server javobi. cart: {taom id: soni}. form: buyurtma formasidagi yozilganlar (ekran almashsa ham saqlanadi). */
+/** boot: server javobi. cart: {kalit: soni}, kalit "taom" yoki "taom:qo'shimchalar" ("3:1.4"). form: buyurtma formasidagi yozilganlar (ekran almashsa ham saqlanadi). */
 export const S = { boot: null, cart: {}, form: { type: "delivery", pay: "cash", phone: "", address: "", comment: "", geo: null, key: null, promo: null, code: "", due: "" }, query: "", onlyFav: false, book: {} };
 
 const newKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 export const item = (id) => S.boot.menu.flatMap((c) => c.items).find((i) => i.id === Number(id));
-const cartLines = () => Object.entries(S.cart).map(([id, qty]) => ({ ...item(id), qty })).filter((l) => l.available && l.qty > 0);
+const keyOf = (id, opts) => (opts ? `${id}:${opts}` : String(id));
+/** Savat qatori; taom tugagan yoki qo'shimchasi menyudan olingan bo'lsa null. */
+function cartLine(key, qty) {
+  const [id, opts = ""] = key.split(":"), i = item(id);
+  if (!i?.available || !(qty > 0)) return null;
+  const ids = opts ? opts.split(".").map(Number) : [], picked = i.options.filter((o) => ids.includes(o.id));
+  if (picked.length !== ids.length) return null;
+  return { key, id: i.id, opts, qty, name: i.name, price: picked.reduce((a, o) => a + o.price, i.price), with: picked.map((o) => o.name).join(", ") || partsText(i) };
+}
+const partsText = (i) => i.parts.map((p) => (p.qty > 1 ? `${p.name} × ${p.qty}` : p.name)).join(", ");
+const cartLines = () => Object.entries(S.cart).map(([k, q]) => cartLine(k, q)).filter(Boolean);
+/** Stoldagi QR kod orqali ochilganda manzilda stol belgisi bo'ladi. */
+let tableToken = new URLSearchParams(location.search).get("table");
 const promoOn = (sum) => S.form.promo && sum >= S.form.promo.min_order;
 const totals = () => {
   const c = S.boot.cafe;
@@ -21,7 +33,9 @@ const totals = () => {
 };
 
 export async function reload() {
-  S.boot = await api("boot");
+  S.boot = await api("boot", { table: tableToken });
+  if (tableToken && !S.boot.table) { tableToken = null; S.form.type = "delivery"; toast("Stol topilmadi. QR kodni qayta skanerlang."); }
+  if (tableToken) S.form.type = "table";
   S.cart = S.boot.cart;
   S.form.phone ||= S.boot.phone;
 }
@@ -41,15 +55,16 @@ function heart(i) {
 export const isOwner = () => S.boot.owner;
 
 const saves = {};
-function setQty(id, qty, from) {
-  S.cart[id] = qty;
+function setQty(key, qty, from) {
+  const [id, opts = ""] = String(key).split(":");
+  S.cart[key] = qty;
   S.form.key = null;
   drawCartbar();
   if (from) fly(from, item(id)?.photo);
   tg?.HapticFeedback?.selectionChanged?.();
-  clearTimeout(saves[id]);
+  clearTimeout(saves[key]);
   // Bot chatidagi savat bilan bir xil turishi uchun; buyurtmada savat baribir to'liq yuboriladi.
-  saves[id] = setTimeout(() => api("setCart", { item: Number(id), qty }).catch(() => {}), 400);
+  saves[key] = setTimeout(() => api("setCart", { item: Number(id), opts, qty }).catch(() => {}), 400);
 }
 
 // --- Navigatsiya ---
@@ -132,12 +147,23 @@ export async function render(keepScroll = false) {
 /** Taom rasmi; rasm yo'q bo'lsa 3D ikonka. */
 const shot = (i, w, ht) => h("div", { className: "shot" }, i.photo ? h("img", { src: i.photo, alt: "", width: w, height: ht, loading: "lazy" }) : pic("menu", 104), badges(i), !i.available && soldOut());
 const soldOut = () => h("span", { className: "gone" }, "Vaqtincha tugagan");
+/** Kombo narxi yonida taomlarning alohida narxi chizilgan holda turadi. */
+function cost(i) {
+  const apart = i.parts.reduce((a, p) => a + p.price * p.qty, 0);
+  return h("p", { className: "price cost" }, money(i.price), apart > i.price && [" ", h("s", { className: "small muted" }, money(apart))]);
+}
+/** Porsiya yoki qo'shimchasi bor taom avval sahifasida tanlanadi, qolganlari shu yerning o'zida qo'shiladi. */
+function adder(i) {
+  if (!i.options.length) return stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name });
+  const n = cartLines().filter((l) => l.id === i.id).reduce((a, l) => a + l.qty, 0);
+  return h("button", { type: "button", className: "btn primary choose", onclick: () => go(`item/${i.id}`) }, n ? `Tanlash, savatda ${n} ta` : "Tanlash");
+}
 /** Katta taom kartasi. wide: butun kenglikda, tavsifi bilan. */
 function food(i, wide = false) {
   return h("li", { className: `food glass ${wide ? "wide" : ""} ${i.available ? "" : "out"}` },
     h("button", { type: "button", className: "open", onclick: () => go(`item/${i.id}`) }, shot(i, wide ? 640 : 320, wide ? 400 : 320),
-      h("div", { className: "text" }, h("h3", { className: "wrap" }, i.name), i.description && h("p", { className: "small muted clamp" }, i.description), h("p", { className: "price cost" }, money(i.price)))),
-    heart(i), i.available ? stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name }) : h("p", { className: "waiting" }, "Tez orada qaytadi"));
+      h("div", { className: "text" }, h("h3", { className: "wrap" }, i.name), (i.description || i.parts.length > 0) && h("p", { className: "small muted clamp" }, i.description || partsText(i)), cost(i))),
+    heart(i), i.available ? adder(i) : h("p", { className: "waiting" }, "Tez orada qaytadi"));
 }
 // Toq sonli ro'yxatda birinchi taom keng turadi, shunda oxirgi qatorda bo'sh joy qolmaydi.
 const foods = (list) => h("ul", { className: "foods" }, list.map((i, n) => food(i, n === 0 && list.length % 2 === 1)));
@@ -202,22 +228,48 @@ function menuScreen(still) {
   const fav = h("button", { type: "button", className: "iconbtn glass", "aria-pressed": String(S.onlyFav), ariaLabel: "Faqat sevimlilar", onclick: () => { S.onlyFav = !S.onlyFav; fav.setAttribute("aria-pressed", String(S.onlyFav)); draw(); } }, icon("heart"));
   const search = h("div", { className: "search split" }, h("input", { type: "search", name: "q", ariaLabel: "Taom qidirish", placeholder: "Taom qidirish", value: S.query, oninput: (e) => { S.query = e.target.value; draw(); } }), fav);
   draw();
-  return [head, closedNote(c), search, body];
+  return [head, S.boot.table && h("p", { className: "notice table" }, h("strong", null, S.boot.table), " Buyurtmangizni shu stolga olib kelamiz."), closedNote(c), search, body];
 }
 
 function itemScreen(id) {
   const i = item(id);
   if (!i) return [empty("Taom topilmadi", "U menyudan olingan bo'lishi mumkin.", button("Menyuga qaytish", "primary", () => go("menu")))];
+  const apart = i.parts.reduce((a, p) => a + p.price * p.qty, 0);
+  const sizes = i.options.filter((o) => o.kind === "size"), extras = i.options.filter((o) => o.kind === "extra");
+  const buy = h("div", { className: "stack" }), price = h("strong", { className: "price" }, money(i.price));
+  let size = 0, qty = 1;
+  const picked = new Set();
+  const key = () => keyOf(i.id, [...picked, ...(size ? [size] : [])].sort((a, b) => a - b).join("."));
+  const add = button("", "primary block", (e) => { setQty(key(), Math.min(50, (S.cart[key()] ?? 0) + qty), e.target.closest("button")); toast("Savatga qo'shildi."); });
+  const sync = () => { const l = cartLine(key(), 1); price.textContent = money(l.price); add.textContent = `Savatga, ${money(l.price * qty)}`; pop(price, 0.92); };
+  const plus = (o) => h("span", { className: "small muted num" }, o.price ? `+${money(o.price)}` : "bepul");
+  const row = (type, name, o, checked, on) => h("label", { className: "choice" }, h("input", { type, name, checked, onchange: (e) => { on(e.target.checked); sync(); } }), h("span", { className: "wrap" }, o.name), plus(o));
+  if (i.available && i.options.length) {
+    buy.append(...[
+      sizes.length > 0 && h("fieldset", { className: "form glass" }, h("legend", { className: "visually-hidden" }, "Porsiya"), h("h2", { ariaHidden: "true" }, "Porsiya"),
+        h("div", null, h("label", { className: "choice" }, h("input", { type: "radio", name: "size", checked: true, onchange: () => { size = 0; sync(); } }), h("span", null, "Oddiy"), h("span", { className: "small muted num" }, money(i.price))),
+          sizes.map((o) => row("radio", "size", o, false, () => { size = o.id; })))),
+      extras.length > 0 && h("fieldset", { className: "form glass" }, h("legend", { className: "visually-hidden" }, "Qo'shimchalar"), h("h2", { ariaHidden: "true" }, "Qo'shimchalar"),
+        h("div", null, extras.map((o) => row("checkbox", "extra", o, false, (on) => (on ? picked.add(o.id) : picked.delete(o.id)))))),
+      h("div", { className: "dock buy" }, stepper(1, (v) => { qty = v; sync(); }, { min: 1, max: 50, label: i.name }), add),
+    ].filter(Boolean));
+    sync();
+  }
   return [
     h("div", { className: `stage ${i.available ? "" : "out"}` }, i.photo ? h("img", { className: "cover", src: i.photo, alt: i.name, width: 640, height: 640 }) : h("div", { className: "cover shot" }, pic("menu", 190, "float")), badges(i),
       h("section", { className: "sheet glass" }, h("div", { className: "split" }, h("h1", { className: "wrap" }, i.name), heart(i)), i.description && h("p", { className: "wrap" }, i.description),
-        h("div", { className: "split" }, h("strong", { className: "price" }, money(i.price)), i.available ? stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name }) : h("span", { className: "gone" }, "Vaqtincha tugagan")))),
+        h("div", { className: "split" }, h("div", null, price, apart > i.price && [" ", h("s", { className: "small muted" }, money(apart))]),
+          i.available ? !i.options.length && stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name }) : h("span", { className: "gone" }, "Vaqtincha tugagan")))),
+    i.parts.length > 0 && h("section", { className: "form glass" }, h("h2", null, "Kombo tarkibi"), h("ul", { className: "rows parts" }, i.parts.map((p) => h("li", { className: "item" },
+      item(p.id)?.photo ? h("img", { src: item(p.id).photo, alt: "", width: 52, height: 52 }) : pic("menu", 52), h("span", { className: "wrap" }, p.name), h("span", { className: "num" }, `${p.qty} ta`)))),
+      apart > i.price && h("p", { className: "notice" }, `Alohida olgandan ${money(apart - i.price)} arzon.`)),
+    buy.childElementCount > 0 && buy,
     button("Menyuga qaytish", "quiet block", () => go("menu")),
   ];
 }
 
 // --- Telefon va joylashuv ---
-export function phoneField(form) {
+export function phoneField(form, label = "Telefon raqamingiz") {
   const input = h("input", { type: "tel", name: "phone", autocomplete: "tel", inputMode: "tel", placeholder: "90 123 45 67", value: form.phone ?? "", oninput: (e) => { form.phone = e.target.value; } });
   const share = tg?.isVersionAtLeast?.("6.9") && !form.phone && button("Telegram raqamimni olish", "quiet", async () => {
     if (!(await new Promise((ok) => tg.requestContact(ok)))) return;
@@ -229,7 +281,7 @@ export function phoneField(form) {
     }
     toast("Raqam kelmadi, qo'lda yozing.");
   });
-  return h("div", { className: "stack" }, field("Telefon raqamingiz", input), share);
+  return h("div", { className: "stack" }, field(label, input), share);
 }
 
 // --- Savat va buyurtma ---
@@ -240,7 +292,7 @@ function cartScreen() {
   const submit = button("Buyurtma berish", "primary block", send);
   const drawBill = () => {
     const t = totals();
-    const short = c.min_order - t.sum;
+    const short = f.type === "table" ? 0 : c.min_order - t.sum;
     bill.replaceChildren(h("div", null, h("dt", null, "Taomlar"), h("dd", null, money(t.sum))),
       f.type === "delivery" ? h("div", null, h("dt", null, "Yetkazish"), h("dd", null, t.fee ? money(t.fee) : "bepul")) : "",
       t.discount ? h("div", null, h("dt", null, `Chegirma ${f.promo.percent}%`), h("dd", null, `−${money(t.discount)}`)) : "",
@@ -251,9 +303,9 @@ function cartScreen() {
   };
   const list = h("ul", { className: "list glass" }, cartLines().map((l) => {
     const sum = h("p", { className: "price muted small" }, money(l.price * l.qty));
-    const li = h("li", { className: "dish" }, h("div", { className: "info" }, h("h3", { className: "wrap" }, l.name), sum),
+    const li = h("li", { className: "dish" }, h("div", { className: "info" }, h("h3", { className: "wrap" }, l.name), l.with && h("p", { className: "small muted wrap" }, l.with), sum),
       stepper(l.qty, (q) => {
-        setQty(l.id, q); sum.textContent = money(l.price * q);
+        setQty(l.key, q); sum.textContent = money(l.price * q);
         if (!q) li.remove();
         cartLines().length ? drawBill() : render();
       }, { label: l.name }));
@@ -289,7 +341,7 @@ function cartScreen() {
     try {
       const o = await api("order", {
         key: f.key, type: f.type, pay: f.pay, phone: f.phone, comment: f.comment, address: f.address, lat: f.geo?.lat, lon: f.geo?.lon,
-        lines: cartLines().map((l) => ({ item: l.id, qty: l.qty })), total: totals().total,
+        table: tableToken, lines: cartLines().map((l) => ({ item: l.id, qty: l.qty, opts: l.opts })), total: totals().total,
         promo: promoOn(totals().sum) ? f.promo.code : null, due: f.due ? Number(f.due) : null,
       });
       Object.values(saves).forEach(clearTimeout);
@@ -307,8 +359,10 @@ function cartScreen() {
   sync();
   return [
     h("h1", null, "Savat"), closedNote(c), list,
-    h("section", { className: "form glass" }, radios("Qanday olasiz?", "type", [["delivery", "Yetkazib berish"], ["pickup", "Olib ketish"]], f.type, (v) => { f.type = v; f.key = null; sync(); }), where, field("Qachon", due)),
-    h("section", { className: "form glass" }, phoneField(f), field("Izoh", h("textarea", { name: "comment", maxLength: 300, placeholder: "Qavat, domofon yoki istagingiz", value: f.comment, oninput: (e) => { f.comment = e.target.value; } }))),
+    S.boot.table ? h("section", { className: "form glass" }, h("h2", { className: "wrap" }, S.boot.table), h("p", null, "Buyurtmani shu stolga olib kelamiz."),
+      button("Men stolda emasman", "quiet", () => { tableToken = S.boot.table = null; f.type = "delivery"; f.key = null; render(true); }))
+      : h("section", { className: "form glass" }, radios("Qanday olasiz?", "type", [["delivery", "Yetkazib berish"], ["pickup", "Olib ketish"]], f.type, (v) => { f.type = v; f.key = null; sync(); }), where, field("Qachon", due)),
+    h("section", { className: "form glass" }, phoneField(f, S.boot.table ? "Telefon raqamingiz (yozmasa ham bo'ladi)" : undefined), field("Izoh", h("textarea", { name: "comment", maxLength: 300, placeholder: S.boot.table ? "Masalan, piyozsiz" : "Qavat, domofon yoki istagingiz", value: f.comment, oninput: (e) => { f.comment = e.target.value; } }))),
     h("section", { className: "form glass" }, radios("To'lov", "pay", [["cash", "Naqd"], ["card", "Karta"]], f.pay, (v) => { f.pay = v; sync(); }), cardNote, promo, bill),
     submit,
   ];
@@ -380,7 +434,7 @@ async function bookScreen() {
   ];
 }
 
-const STAGES = { delivery: [["accepted", "Qabul qilindi"], ["cooking", "Pishmoqda"], ["delivering", "Yo'lda"], ["done", "Yetkazildi"]], pickup: [["accepted", "Qabul qilindi"], ["cooking", "Pishmoqda"], ["ready", "Tayyor"], ["done", "Olindi"]] };
+const STAGES = { delivery: [["accepted", "Qabul qilindi"], ["cooking", "Pishmoqda"], ["delivering", "Yo'lda"], ["done", "Yetkazildi"]], table: [["accepted", "Qabul qilindi"], ["cooking", "Pishmoqda"], ["ready", "Tayyor"], ["done", "Keltirildi"]], pickup: [["accepted", "Qabul qilindi"], ["cooking", "Pishmoqda"], ["ready", "Tayyor"], ["done", "Olindi"]] };
 function track(o) {
   if (["rejected", "cancelled", "done"].includes(o.status)) return null;
   const st = STAGES[o.type], n = st.findIndex(([k]) => k === o.status);
@@ -400,9 +454,9 @@ function rate(o) {
 }
 async function repeat(o) {
   await reload();
-  const ok = o.lines.filter((l) => item(l.item_id)?.available);
+  const ok = o.lines.map((l) => cartLine(keyOf(l.item_id, l.opts), l.qty)).filter(Boolean);
   if (!ok.length) return toast("Bu taomlar hozir menyuda yo'q.");
-  for (const l of ok) setQty(l.item_id, l.qty);
+  for (const l of ok) setQty(l.key, l.qty);
   if (ok.length < o.lines.length) toast("Ba'zi taomlar hozir yo'q, qolganlari savatga qo'shildi.");
   go("cart");
 }
@@ -415,7 +469,7 @@ const cancel = (method, id, q) => button("Bekor qilish", "danger", async () => {
 const showReceipt = (o, fresh = false) => receipt(o, S.boot.cafe, logo(false), fresh);
 export const customerOrder = (o) => h("article", { className: "card glass" },
   h("header", null, h("h3", null, `№${o.id}`), tag(o)), track(o), billLines(o.lines),
-  h("p", { className: "small muted wrap" }, `${o.at}, ${o.type === "delivery" ? o.address : "olib ketish"}`), o.due && h("p", { className: "small" }, `Vaqti: ${o.due}`),
+  h("p", { className: "small muted wrap" }, `${o.at}, ${o.type === "pickup" ? "olib ketish" : place(o)}`), o.due && h("p", { className: "small" }, `Vaqti: ${o.due}`),
   h("dl", { className: "bill" }, o.discount > 0 && h("div", null, h("dt", null, `Chegirma, ${o.promo}`), h("dd", null, `−${money(o.discount)}`)), h("div", null, h("dt", null, "Jami"), h("dd", null, money(o.total)))),
   o.stars ? stars(o.stars) : o.status === "done" && rate(o),
   h("div", { className: "row" }, button("Yana buyurtma qilish", "quiet", () => repeat(o)), button("Chek", "quiet", () => showReceipt(o)), o.canCancel && cancel("cancelOrder", o.id, `Buyurtma №${o.id} bekor qilinsinmi?`)));

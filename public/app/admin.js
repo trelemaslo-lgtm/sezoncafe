@@ -1,6 +1,6 @@
 import { isOwner, reload, render, S } from "./app.js";
-import { mapBox, marker, picker, TASHKENT } from "./map.js";
-import { api, ask, BADGE_LABELS, billLines, button, empty, field, h, icon, money, pic, radios, stars, stepper, tag, tg, toast, toggle } from "./lib.js";
+import { at, glide, mapBox, marker, metres, orderLayers, picker, TASHKENT } from "./map.js";
+import { api, ask, BADGE_LABELS, billLines, button, empty, field, h, icon, money, pic, place, radios, stars, stepper, tag, tg, toast, toggle } from "./lib.js";
 
 const TITLES = Object.fromEntries([["orders", "Buyurtmalar"], ["bookings", "Bronlar"], ["menu", "Menyu"], ["stats", "Hisobot"], ["history", "Tarix"], ["reviews", "Baholar"], ["promos", "Promokodlar"], ["tables", "Stollar"], ["settings", "Sozlamalar"], ["news", "Xabar"], ["admins", "Adminlar"], ["map", "Xarita"]]);
 /** Ichki bo'lim nomi -> 3D ikonka. */
@@ -16,19 +16,15 @@ const NEXT = (o, what, method, after) => o.next.filter((n) => n.status !== "conf
   if (!after) return act(method, args);
   try { await api(method, args); } finally { await after(); }
 }));
-const person = (o) => h("p", { className: "wrap" }, `${o.user}, `, h("a", { href: `tel:${o.phone}` }, o.phone));
+const person = (o) => h("p", { className: "wrap" }, o.user, o.phone && [", ", h("a", { href: `tel:${o.phone}` }, o.phone)]);
 
-/** Ikki nuqta orasi, km (to'g'ri chiziq bo'yicha). */
-const km = (a, b) => {
-  const r = Math.PI / 180, x = (b.lon - a.lon) * r * Math.cos(((a.lat + b.lat) / 2) * r), y = (b.lat - a.lat) * r;
-  return (Math.hypot(x, y) * 6371).toFixed(1);
-};
-const route = (g) => h("p", { className: "small wrap" }, S.boot.cafe.geo && `Kafedan to'g'ri chiziqda ${km(S.boot.cafe.geo, g)} km. `, "Yo'l: ",
+const far = (g) => `${(metres(S.boot.cafe.geo, g) / 1000).toFixed(1)} km`;
+const route = (g) => h("p", { className: "small wrap" }, S.boot.cafe.geo && `Kafedan to'g'ri chiziqda ${far(g)}. `, "Yo'l: ",
   h("a", { href: `https://www.google.com/maps/dir/?api=1&destination=${g.lat},${g.lon}`, target: "_blank", rel: "noreferrer" }, "Google"), ", ",
   h("a", { href: `https://yandex.com/maps/?rtext=~${g.lat},${g.lon}&rtt=auto`, target: "_blank", rel: "noreferrer" }, "Yandex"));
 const orderCard = (o, after) => h("article", { className: "card glass" },
     h("header", null, h("h3", null, `№${o.id}`), tag(o)), o.due && h("p", { className: "notice" }, `${o.due} ga tayyor bo'lsin`), person(o), billLines(o.lines),
-    h("p", { className: "wrap" }, o.type === "delivery" ? o.address : "Olib ketish"), o.geo && route(o.geo),
+    h("p", { className: o.type === "table" ? "notice" : "wrap" }, o.type === "table" ? h("strong", null, place(o)) : place(o)), o.geo && route(o.geo),
     o.comment && h("p", { className: "notice small wrap" }, o.comment), o.stars && stars(o.stars),
     h("dl", { className: "bill" }, o.discount > 0 && h("div", null, h("dt", null, `Chegirma, ${o.promo}`), h("dd", null, `−${money(o.discount)}`)),
       h("div", null, h("dt", null, `${o.at}, ${o.pay === "cash" ? "naqd" : "karta"}`), h("dd", null, h("strong", null, money(o.total))))),
@@ -51,12 +47,13 @@ async function home() {
 }
 
 // --- Xarita: buyurtmachilar joylashuvi ---
-const seen = { period: "active", open: null };
+const seen = { period: "active", open: null, tilt: false };
 const TONE = (o) => (o.status === "new" ? "new" : o.status === "done" ? "done" : "work");
 async function mapScreen(mode) {
   if (mode === "cafe") return cafePlace();
-  let data = await api("a.map", { period: seen.period }), map, L, layer;
-  const info = h("div", { className: "stack" });
+  let data = await api("a.map", { period: seen.period }), map, gl, layers, pins = [], wait, swiped = false;
+  const info = h("div", { className: "stack" }), cards = h("ul", { className: "mapcards", ariaLabel: "Xaritadagi buyurtmalar" });
+  const order = () => data.orders.find((o) => o.id === seen.open);
   /** Bir joydagi buyurtmalar bitta belgi bo'ladi. */
   const spots = () => {
     const by = new Map();
@@ -64,44 +61,90 @@ async function mapScreen(mode) {
       const key = `${o.geo.lat.toFixed(5)},${o.geo.lon.toFixed(5)}`;
       by.set(key, [...(by.get(key) ?? []), o]);
     }
-    return [...by];
-  };
-  const drawInfo = () => {
-    const hit = spots().find(([k]) => k === seen.open)?.[1];
-    info.replaceChildren(...[
-      hit ? hit.map((o) => orderCard(o, load)) : h("p", { className: "muted" }, data.orders.length ? "Buyurtmani ochish uchun xaritadagi raqamni bosing." : "Bu davrda joylashuvi belgilangan buyurtma yo'q."),
-      data.missing > 0 && h("p", { className: "notice small" }, `Yana ${data.missing} ta buyurtmada manzil faqat matn bilan yozilgan, shuning uchun u xaritada ko'rinmaydi.`),
-    ].flat().filter(Boolean));
+    return [...by.values()];
   };
   const drawPins = () => {
     if (!map) return;
-    layer.clearLayers();
-    if (data.cafe) marker(L, data.cafe, "", "cafe", "Kafe").addTo(layer);
-    for (const [key, list] of spots()) {
-      const first = list.find((o) => o.status === "new") ?? list[0];
-      const title = list.map((o) => `Buyurtma №${o.id}, ${o.label}`).join("; ");
-      marker(L, first.geo, list.length > 1 ? `${list.length} ta` : String(first.id), `${TONE(first)} ${key === seen.open ? "picked" : ""}`, title)
-        .setZIndexOffset(key === seen.open ? 1000 : 0).on("click", () => { seen.open = key; drawPins(); drawInfo(); }).addTo(layer);
+    pins.forEach((p) => p.remove());
+    pins = spots().map((list) => {
+      const here = list.findIndex((o) => o.id === seen.open), first = list[here] ?? list.find((o) => o.status === "new") ?? list[0];
+      const pin = marker(gl, first.geo, list.length > 1 ? `${list.length} ta` : String(first.id), `${TONE(first)} ${here >= 0 ? "picked" : ""}`,
+        list.map((o) => `Buyurtma №${o.id}, ${o.label}`).join("; "), () => open(list[(here + 1) % list.length].id)); // qayta bosilsa, shu joydagi keyingisi
+      if (here >= 0) pin.getElement().style.zIndex = "2";
+      return pin.addTo(map);
+    });
+    if (data.cafe) pins.push(marker(gl, data.cafe, "", "cafe", "Kafe").addTo(map));
+    layers.way(order() && data.cafe, order()?.geo);
+    layers.heat(seen.period === "month" ? data.orders.map((o) => o.geo) : []);
+  };
+  const drawInfo = () => {
+    const o = order();
+    info.replaceChildren(...[
+      o && orderCard(o, load),
+      !data.orders.length && h("p", { className: "muted" }, "Bu davrda joylashuvi belgilangan buyurtma yo'q."),
+      data.missing > 0 && h("p", { className: "notice small" }, `Yana ${data.missing} ta buyurtmada manzil faqat matn bilan yozilgan, shuning uchun u xaritada ko'rinmaydi.`),
+    ].filter(Boolean));
+  };
+  const drawCards = () => {
+    cards.hidden = !data.orders.length;
+    cards.replaceChildren(...data.orders.map((o) => h("li", { "data-id": String(o.id) }, h("button", { type: "button", className: "mapcard", "aria-pressed": String(o.id === seen.open), onclick: () => open(o.id) },
+      h("span", { className: "split" }, h("strong", null, `№${o.id}`), tag(o)), h("span", { className: "one" }, o.user),
+      h("span", { className: "split small muted" }, h("span", { className: "num" }, money(o.total)), data.cafe && h("span", { className: "num" }, far(o.geo)))))));
+  };
+  const open = (id, fromSwipe) => {
+    if (seen.open === id && fromSwipe) return;
+    seen.open = id; drawPins(); drawInfo();
+    for (const li of cards.children) li.firstChild.setAttribute("aria-pressed", String(li.dataset.id === String(id)));
+    if (!fromSwipe) {
+      const li = [...cards.children].find((x) => x.dataset.id === String(id));
+      swiped = false;
+      if (li) cards.scrollTo({ left: li.offsetLeft - (cards.clientWidth - li.clientWidth) / 2, behavior: glide() });
     }
+    const g = order()?.geo;
+    if (map && g) map.easeTo({ center: at(g), zoom: Math.max(map.getZoom(), 14), offset: [0, -50], duration: 700 });
   };
-  const fit = () => {
-    const all = [...data.orders.map((o) => o.geo), data.cafe].filter(Boolean).map((g) => [g.lat, g.lon]);
-    if (map && all.length) map.fitBounds(all, { padding: [48, 56], maxZoom: 15, animate: false });
+  // Kartalarni barmoq bilan surganda xarita ham shu buyurtmaga boradi; dastur o'zi surgani hisobga olinmaydi.
+  for (const e of ["touchstart", "pointerdown", "wheel"]) cards.addEventListener(e, () => { swiped = true; }, { passive: true });
+  cards.addEventListener("scroll", () => {
+    clearTimeout(wait);
+    wait = setTimeout(() => {
+      if (!swiped || !cards.isConnected) return;
+      const mid = cards.scrollLeft + cards.clientWidth / 2;
+      const near = [...cards.children].sort((a, b) => Math.abs(a.offsetLeft + a.clientWidth / 2 - mid) - Math.abs(b.offsetLeft + b.clientWidth / 2 - mid))[0];
+      if (near) open(Number(near.dataset.id), true);
+    }, 160);
+  }, { passive: true });
+  const fit = (duration = 0) => {
+    const all = [...data.orders.map((o) => o.geo), data.cafe].filter(Boolean);
+    if (!map || !all.length) return;
+    const lon = all.map((g) => g.lon), lat = all.map((g) => g.lat);
+    map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: { top: 120, bottom: 170, left: 50, right: 64 }, maxZoom: 15, duration });
   };
-  const load = async () => { data = await api("a.map", { period: seen.period }); drawPins(); drawInfo(); };
-  const box = mapBox("tall", { center: data.cafe ?? TASHKENT, zoom: 11 }, (m, lib) => {
-    map = m; L = lib; layer = L.layerGroup().addTo(m); L.control.zoom({ position: "topright", zoomInTitle: "Yaqinlashtirish", zoomOutTitle: "Uzoqlashtirish" }).addTo(m);
-    drawPins(); fit();
+  const load = async (force) => {
+    const next = await api("a.map", { period: seen.period });
+    if (force !== true && JSON.stringify(next) === JSON.stringify(data)) return;
+    data = next;
+    if (!order()) seen.open = null;
+    const left = cards.scrollLeft;
+    drawPins(); drawInfo(); drawCards();
+    cards.scrollLeft = left;
+  };
+  const box = mapBox("live", { center: data.cafe ?? TASHKENT, zoom: 11 }, (m, lib) => {
+    map = m; gl = lib;
+    m.addControl(new gl.NavigationControl({ visualizePitch: true }), "top-right");
+    layers = orderLayers(m); drawPins(); fit(); tilt();
   });
+  const tilt3d = h("button", { type: "button", className: "tilt", "aria-pressed": String(seen.tilt), onclick: () => { seen.tilt = !seen.tilt; tilt(true); } }, "3D");
+  const tilt = (move) => { tilt3d.setAttribute("aria-pressed", String(seen.tilt)); if (move || seen.tilt) map?.easeTo({ pitch: seen.tilt ? 55 : 0, bearing: seen.tilt ? -18 : 0, zoom: seen.tilt && move ? Math.max(map.getZoom(), 15.5) : map.getZoom(), duration: 700 }); };
   // Butun ekran qayta chizilmaydi: xaritaning turgan joyi va kattaligi saqlanadi.
   const timer = setInterval(() => { if (!box.isConnected) clearInterval(timer); else if (!document.hidden) load().catch(() => {}); }, 15000);
-  drawInfo();
+  drawInfo(); drawCards();
   return [
-    radios("", "period", [["active", "Faol"], ["today", "Bugun"], ["month", "30 kun"]], seen.period, async (v) => {
-      seen.period = v; seen.open = null;
-      try { await load(); fit(); } catch (e) { toast(e.message); }
-    }),
-    box,
+    h("div", { className: "livemap" }, box,
+      radios("", "period", [["active", "Faol"], ["today", "Bugun"], ["month", "30 kun"]], seen.period, async (v) => {
+        seen.period = v; seen.open = null;
+        try { await load(true); swiped = false; cards.scrollLeft = 0; fit(700); } catch (e) { toast(e.message); }
+      }), tilt3d, cards),
     h("ul", { className: "legend small" }, [["new", "Yangi"], ["work", "Jarayonda"], ["done", "Yetkazilgan"], ["cafe", "Kafe"]].map(([k, l]) => h("li", null, h("i", { className: k, ariaHidden: "true" }), l))),
     info,
     button([icon("pin"), data.cafe ? "Kafe joyini o'zgartirish" : "Kafe joyini belgilash"], "quiet block", () => go("map/cafe")),
@@ -150,7 +193,7 @@ async function bookings() {
 const closed = new Set();
 async function menu(mode, id) {
   const cats = await api("a.menu");
-  if (mode === "item" || mode === "new") return itemForm(cats, mode, Number(id));
+  if (["item", "new", "combo"].includes(mode)) return itemForm(cats, mode, Number(id));
   if (mode === "cat") return catForm(cats.find((c) => c.id === Number(id)));
   return [
     ...cats.map((c) => h("details", { className: "fold glass", open: !closed.has(c.id), ontoggle: (e) => { e.currentTarget.open ? closed.delete(c.id) : closed.add(c.id); } },
@@ -164,6 +207,7 @@ async function menu(mode, id) {
         return li;
       })),
       h("div", { className: "row" }, button([icon("plus"), "Taom qo'shish"], "grow", () => go(`menu/new/${c.id}`)), button([icon("edit"), "Bo'lim"], "quiet", () => go(`menu/cat/${c.id}`), { ariaLabel: `${c.name}: bo'limni tahrirlash` })))),
+    cats.length > 0 && button([icon("combo"), "Kombo yaratish"], "block", () => go("menu/combo")),
     !cats.length && empty("Menyu bo'sh", "Avval bo'lim oching, masalan Salatlar, keyin unga taom qo'shing."),
     h("section", { className: "form glass" }, nameForm("Yangi bo'lim nomi", "Bo'lim qo'shish", async (name) => { await api("a.saveCategory", { name }); await render(true); })),
   ];
@@ -187,6 +231,47 @@ function catForm(c) {
       })),
   ];
 }
+/** Porsiya yoki qo'shimchalar ro'yxatini tahrirlash. list joyida o'zgaradi. */
+function optionRows(list, kind, title, hint, example) {
+  const rows = h("div", { className: "stack" });
+  const draw = (focus) => {
+    const mine = list.filter((o) => o.kind === kind);
+    rows.replaceChildren(...mine.map((o) => h("div", { className: "optrow" },
+      h("input", { type: "text", maxLength: 40, ariaLabel: `${title}: nomi`, placeholder: example, value: o.name, oninput: (e) => { o.name = e.target.value; } }),
+      h("input", { type: "text", inputMode: "numeric", ariaLabel: `${title}: qo'shiladigan narx, so'm`, placeholder: "+5000", value: String(o.price), oninput: (e) => { o.price = e.target.value; } }),
+      h("button", { type: "button", className: "iconbtn", ariaLabel: `${o.name || title}: olib tashlash`, onclick: () => { list.splice(list.indexOf(o), 1); draw(); } }, icon("close")))));
+    if (focus) rows.lastElementChild?.querySelector("input").focus();
+  };
+  draw();
+  return h("section", { className: "form glass" }, h("h2", null, title), h("p", { className: "small muted" }, hint), rows,
+    button([icon("plus"), "Qo'shish"], "quiet", () => { list.push({ kind, name: "", price: "" }); draw(true); }));
+}
+/** Kombo tarkibi: taomlar va soni. parts joyida o'zgaradi. */
+function partsForm(cats, parts, price) {
+  const all = cats.flatMap((c) => c.items).filter((x) => !x.parts.length);
+  const list = h("ul", { className: "rows" }), note = h("p", { className: "notice small" });
+  const sum = () => parts.reduce((a, p) => a + (all.find((x) => x.id === p.id)?.price ?? 0) * p.qty, 0);
+  const total = () => {
+    const now = Number(price.value.replace(/[\s.,]/g, "")) || 0;
+    note.hidden = !parts.length;
+    note.textContent = `Alohida narxi ${money(sum())}. ${now && now < sum() ? `Mijoz ${money(sum() - now)} tejaydi.` : "Kombo narxini shundan arzonroq qo'ying."}`;
+  };
+  const draw = () => {
+    list.replaceChildren(...parts.map((p) => h("li", { className: "item part" }, h("span", { className: "wrap" }, p.name),
+      stepper(p.qty, (v) => { p.qty = v; if (!v) { parts.splice(parts.indexOf(p), 1); draw(); } total(); }, { max: 20, label: p.name }))));
+    total();
+  };
+  const pick = h("select", { onchange: () => {
+    const x = all.find((y) => y.id === Number(pick.value)); pick.value = "";
+    if (!x) return;
+    const had = parts.find((p) => p.id === x.id);
+    had ? had.qty++ : parts.push({ id: x.id, name: x.name, qty: 1 });
+    draw();
+  } }, h("option", { value: "" }, "Taomni tanlang"), cats.map((c) => { const own = c.items.filter((x) => !x.parts.length); return own.length > 0 && h("optgroup", { label: c.name }, own.map((x) => h("option", { value: String(x.id) }, `${x.name}, ${money(x.price)}`))); }));
+  price.addEventListener("input", total);
+  draw();
+  return h("section", { className: "form glass" }, h("h2", null, "Kombo tarkibi"), field("Taom qo'shish", pick), list, note);
+}
 /** Rasmni telefonda 1280px JPEG'gacha kichraytiradi. */
 async function shrink(file) {
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
@@ -196,12 +281,14 @@ async function shrink(file) {
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("blob"))), "image/jpeg", 0.85));
 }
 function itemForm(cats, mode, id) {
-  const i = mode === "item" ? cats.flatMap((c) => c.items).find((x) => x.id === id) : { category_id: id, name: "", price: "", description: "", photo: null, badges: [] };
+  const i = mode === "item" ? cats.flatMap((c) => c.items).find((x) => x.id === id) : { category_id: id, name: "", price: "", description: "", photo: null, badges: [], options: [], parts: [] };
   if (!i) return [empty("Taom topilmadi", "U o'chirilgan bo'lishi mumkin.")];
   let file = null, drop = false, saved = i.id ?? null;
   const name = h("input", { type: "text", name: "name", maxLength: 60, value: i.name });
   const price = h("input", { type: "text", name: "price", inputMode: "numeric", placeholder: "25000", value: String(i.price) });
   const desc = h("textarea", { name: "description", maxLength: 700, placeholder: "Tarkibi, og'irligi", value: i.description });
+  const combo = mode === "combo" || i.parts.length > 0;
+  const options = i.options.map((o) => ({ ...o })), parts = i.parts.map((p) => ({ ...p }));
   const marks = new Set(i.badges);
   const badgePick = h("fieldset", null, h("legend", null, "Belgilar"), h("div", { className: "marks" }, BADGE_LABELS.map(([k, l]) =>
     h("label", { className: "opt" }, h("input", { type: "checkbox", name: "badge", value: k, checked: marks.has(k), onchange: (e) => { e.target.checked ? marks.add(k) : marks.delete(k); } }), l))));
@@ -216,12 +303,19 @@ function itemForm(cats, mode, id) {
     h("section", { className: "form glass" }, img, field("Rasm", input),
     i.photo && button("Rasmni olib tashlash", "quiet", () => { file = null; drop = true; img.hidden = true; }),
     field("Nomi", name), field("Narxi, so'm", price), field("Tavsif", desc), badgePick),
+    combo ? partsForm(cats, parts, price) : [
+      optionRows(options, "size", "Porsiya o'lchami", "Oddiy porsiya taomning o'z narxida turadi. Boshqa o'lchamni qo'shsangiz, unga qancha qo'shilishini yozing.", "Katta"),
+      optionRows(options, "extra", "Qo'shimchalar", "Mijoz istaganini belgilaydi: sous, pishloq, qo'shimcha go'sht.", "Sous")],
     button("Saqlash", "primary block", async () => {
       const p = Number(price.value.replace(/[\s.,]/g, ""));
       if (!name.value.trim()) { name.focus(); return toast("Nomini yozing."); }
       if (!Number.isInteger(p) || p < 1) { price.focus(); return toast("Narxini raqam bilan yozing."); }
+      const extra = combo ? { parts: parts.map((p) => ({ item: p.id, qty: p.qty })) }
+        : { options: options.map((o) => ({ ...o, price: Number(String(o.price).replace(/[\s.,+]/g, "") || 0) })) };
+      if (extra.options?.some((o) => !o.name.trim() || !Number.isInteger(o.price) || o.price < 0)) return toast("Har bir qo'shimchaning nomi va narxini yozing.");
+      if (combo && parts.reduce((a, x) => a + x.qty, 0) < 2) return toast("Komboga kamida ikkita taom qo'shing.");
       // Rasm yuklanmay qolsa, qayta bosish yangi taom ochmasin: birinchi saqlangan id ishlatiladi.
-      saved = await api("a.saveItem", { id: saved, category: i.category_id, name: name.value, price: p, description: desc.value, badges: [...marks], dropPhoto: drop });
+      saved = await api("a.saveItem", { id: saved, category: combo && !i.id ? null : i.category_id, ...extra, name: name.value, price: p, description: desc.value, badges: [...marks], dropPhoto: drop });
       if (file) await api(`photo/${saved}`, file);
       await reload(); toast("Saqlandi."); go("menu");
     }),
@@ -232,13 +326,51 @@ function itemForm(cats, mode, id) {
   ];
 }
 
-async function tables() {
+/** Chop etiladigan karta: logotip, stol nomi va QR kod. A6 o'lcham, 300 dpi. */
+async function qrCard(t) {
+  const { default: qrcode } = await import("./vendor/qrcode.mjs");
+  const qr = qrcode(0, "M");
+  qr.addData(`https://t.me/sezonkafebot?start=t_${t.token}`); qr.make();
+  const css = getComputedStyle(document.documentElement), color = (n) => css.getPropertyValue(n).trim();
+  const W = 1240, H = 1748, c = h("canvas", { width: W, height: H, role: "img", ariaLabel: `${t.name} uchun QR kod` }), x = c.getContext("2d");
+  const logo = h("img", { src: "./logo.png" });
+  await Promise.all([logo.decode(), document.fonts.load("650 96px Onest"), document.fonts.load("500 44px Onest")]);
+  x.fillStyle = color("--slip"); x.fillRect(0, 0, W, H);
+  x.strokeStyle = color("--print-green"); x.lineWidth = 10; x.beginPath(); x.roundRect(40, 40, W - 80, H - 80, 60); x.stroke();
+  x.drawImage(logo, (W - 400) / 2, 90, 400, (400 * logo.naturalHeight) / logo.naturalWidth);
+  const text = (s, y, size, weight, ink) => {
+    x.fillStyle = color(ink); x.textAlign = "center";
+    do x.font = `${weight} ${size}px Onest, sans-serif`; while (x.measureText(s).width > W - 200 && --size > 24);
+    x.fillText(s, W / 2, y);
+  };
+  text(t.name, 590, 110, 650, "--slip-ink");
+  // Butun pikselli katakchalar: aks holda chetlari xiralashib, yomon skanerlanadi.
+  const n = qr.getModuleCount(), k = Math.floor(780 / n), left = Math.round((W - n * k) / 2), top = 660;
+  x.fillStyle = color("--slip-ink");
+  for (let r = 0; r < n; r++) for (let q = 0; q < n; q++) if (qr.isDark(r, q)) x.fillRect(left + q * k, top + r * k, k, k);
+  text("Kamera bilan skanerlang", 1555, 62, 650, "--print-green");
+  text("Menyu ochiladi, buyurtma stolingizga keladi", 1630, 40, 500, "--slip-muted");
+  return c;
+}
+const sendQr = async (t) => {
+  const c = await qrCard(t);
+  await api(`qr/${t.id}`, await new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("blob"))), "image/png")));
+};
+async function tableQr(t) {
+  if (!t) return [empty("Stol topilmadi", "U o'chirilgan bo'lishi mumkin.", null, "tables")];
+  return [h("div", { className: "qrcard" }, await qrCard(t)),
+    button("Chatimga yuborish", "primary block", async () => { await sendQr(t); toast("QR karta bot chatiga yuborildi, uni chop eting."); }),
+    h("p", { className: "muted" }, "Mehmon kodni skanerlaydi, botda «Start» va «Menyuni ochish»ni bosadi. Buyurtma sizga stol nomi bilan keladi.")];
+}
+async function tables(id) {
   const list = await api("a.tables");
+  if (id) return tableQr(list.find((t) => t.id === Number(id)));
   let seats = 4;
   return [
-    list.length ? h("ul", { className: "list glass" }, list.map((t) => h("li", { className: "dish" }, h("div", { className: "info" }, h("h3", { className: "wrap" }, t.name), h("p", { className: "small muted" }, `${t.seats} o'rin`)),
-      button("O'chirish", "danger", async () => { if (await ask(`«${t.name}» o'chirilsinmi?`)) await act("a.deleteTable", { id: t.id }); }))))
+    list.length ? h("ul", { className: "list glass" }, list.map((t) => h("li", { className: "dish promo" }, h("div", { className: "info" }, h("h3", { className: "wrap" }, t.name), h("p", { className: "small muted" }, `${t.seats} o'rin`)),
+      button("QR kod", "quiet", () => go(`tables/${t.id}`)), button("O'chirish", "danger", async () => { if (await ask(`«${t.name}» o'chirilsinmi? Uning QR kodi ham ishlamay qoladi.`)) await act("a.deleteTable", { id: t.id }); }))))
       : empty("Stol qo'shilmagan", "Stollarni kiriting, shunda bronda bo'sh stolni tanlaysiz va bir stolga ikki bron tushmaydi.", null, "tables"),
+    list.length > 1 && button("Hamma QR kodlarni chatimga yuborish", "block", async () => { for (const t of list) await sendQr(t); toast(`${list.length} ta QR karta bot chatiga yuborildi.`); }),
     h("section", { className: "form glass" }, h("div", { className: "split" }, h("span", null, "O'rinlar soni"), stepper(seats, (v) => { seats = v; }, { min: 1, max: 100, label: "O'rinlar" })),
       nameForm("Stol nomi", "Stol qo'shish", async (name) => { await api("a.addTable", { name, seats }); await render(true); })),
   ];
@@ -347,7 +479,7 @@ async function admins(owner) {
 export async function adminScreen(section, ...rest) {
   if (!section || !Object.hasOwn(TITLES, section)) return home();
   const body = await { orders, bookings, menu, tables, settings, stats, history, reviews, promos, news, map: mapScreen, admins: () => admins(isOwner()) }[section](...rest);
-  const title = rest[0] === "new" ? "Yangi taom" : rest[0] === "item" ? "Taomni tahrirlash" : rest[0] === "cafe" ? "Kafe joylashuvi" : rest[0] === "cat" ? "Bo'limni tahrirlash" : TITLES[section];
+  const title = section === "tables" && rest[0] ? "Stol QR kodi" : rest[0] === "combo" ? "Yangi kombo" : rest[0] === "new" ? "Yangi taom" : rest[0] === "item" ? "Taomni tahrirlash" : rest[0] === "cafe" ? "Kafe joylashuvi" : rest[0] === "cat" ? "Bo'limni tahrirlash" : TITLES[section];
   return [
     h("header", { className: "subhead" }, h("button", { type: "button", className: "iconbtn glass", ariaLabel: "Orqaga", onclick: () => { location.hash = rest.length ? `/admin/${section}` : "/admin"; } }, icon("back")),
       h("h1", { className: "wrap" }, title), pic(ART[section] ?? section, 48)),

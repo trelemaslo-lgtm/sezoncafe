@@ -47,6 +47,14 @@ function places(id) {
     button([icon("plus"), "Manzil qo'shish"], "primary block", () => go("profile/places/new")),
   ];
 }
+/** Manzil bo'sh bo'lsa, xaritadagi ko'cha nomini yozib beradi; mijoz o'zi yozganiga tegmaydi. */
+function suggest(input, on) {
+  let last = "";
+  return (street) => {
+    if (input.value.trim() && input.value !== last) return;
+    last = input.value = `${street}, `; on?.(last);
+  };
+}
 function placeForm(p, fresh) {
   if (!p && !fresh) return [empty("Manzil topilmadi", "U o'chirilgan bo'lishi mumkin.", null, "map")];
   let geo = p ? { lat: p.lat, lon: p.lon } : null;
@@ -54,7 +62,7 @@ function placeForm(p, fresh) {
   const address = h("input", { type: "text", name: "address", maxLength: 300, autocomplete: "street-address", placeholder: "Ko'cha, uy, qavat, mo'ljal", value: p?.address ?? "" });
   return [
     h("p", { className: "muted" }, "Xaritani suring, belgi eshigingiz ustida tursin."),
-    picker(geo, S.boot.cafe.geo, (g) => { geo = g; }),
+    picker(geo, S.boot.cafe.geo, (g) => { geo = g; }, suggest(address)),
     h("section", { className: "form glass" }, field("Nomi", label), field("Aniq manzil", address)),
     button("Saqlash", "primary block", async () => {
       if (!geo) return toast("Avval xaritada joyni belgilang.");
@@ -72,9 +80,11 @@ function placeForm(p, fresh) {
 /** Savatdagi buyurtma uchun joyni xaritada belgilash. */
 export function pinScreen() {
   let geo = S.form.geo;
+  const f = S.form, address = h("input", { type: "text", name: "address", maxLength: 300, autocomplete: "street-address", placeholder: "Ko'cha, uy, qavat, mo'ljal", value: f.address, oninput: (e) => { f.address = e.target.value; } });
   return [
     h("h1", null, "Qayerga yetkazamiz?"), h("p", { className: "muted" }, "Xaritani suring, belgi eshigingiz ustida tursin."),
-    picker(geo, S.boot.cafe.geo, (g) => { geo = g; }),
+    picker(geo, S.boot.cafe.geo, (g) => { geo = g; }, suggest(address, (v) => { f.address = v; })),
+    h("section", { className: "form glass" }, field("Uy raqami va mo'ljal", address)),
     button("Shu joyga yetkazilsin", "primary block", () => {
       if (!geo) return toast("Avval xaritada joyni belgilang.");
       S.form.geo = geo; S.form.key = null; replace("cart");

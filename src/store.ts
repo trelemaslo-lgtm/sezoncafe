@@ -7,7 +7,7 @@ const REMIND_BEFORE = 2 * 60 * MINUTE;
 export type Role = "owner" | "admin" | "staff";
 export type OrderStatus = "new" | "accepted" | "cooking" | "delivering" | "ready" | "done" | "rejected" | "cancelled";
 export type BookingStatus = "new" | "confirmed" | "done" | "no_show" | "rejected" | "cancelled";
-export type OrderType = "delivery" | "pickup";
+export type OrderType = "delivery" | "pickup" | "table";
 export type Pay = "cash" | "card";
 
 export interface User { id: number; name: string; phone: string | null }
@@ -15,18 +15,25 @@ export interface Category { id: number; name: string; visible: number }
 export interface Item {
   id: number; category_id: number; name: string; price: number; description: string; photo: string | null; available: number;
   badges: string; // vergul bilan: BADGES
+  options: string; // JSON: ItemOption[]
+  parts: string; // JSON: Part[]; bo'sh bo'lmasa bu kombo
 }
-export interface CartLine { item_id: number; name: string; price: number; qty: number }
+/** size: porsiya, bittasi tanlanadi; extra: qo'shimcha, istalgancha. price taom narxiga qo'shiladi. */
+export interface ItemOption { id: number; kind: "size" | "extra"; name: string; price: number }
+export interface Part { item: number; qty: number }
+/** price: tanlangan qo'shimchalar bilan bitta dona narxi. opts: tanlangan ItemOption id'lari ("1.4"). with: ularning nomi yoki kombo tarkibi. */
+export interface CartLine { item_id: number; name: string; price: number; qty: number; opts?: string; with?: string }
 export interface Order {
   id: number; user_id: number; user_name: string; phone: string; type: OrderType; address: string; lat: number | null;
   lon: number | null; comment: string; pay: Pay; lines: CartLine[]; delivery_fee: number; total: number;
   status: OrderStatus; created_at: number; discount: number; promo: string | null; due_at: number | null; stars: number | null;
+  table_name: string | null;
 }
 export interface Promo { code: string; percent: number; min_order: number }
 export interface Geo { lat: number; lon: number }
 export interface Place extends Geo { id: number; label: string; address: string }
 export interface Review { order_id: number; stars: number; text: string; created_at: number; user_name: string }
-export interface Table { id: number; name: string; seats: number }
+export interface Table { id: number; name: string; seats: number; token: string }
 export interface Booking {
   id: number; user_id: number; user_name: string; phone: string; starts_at: number; ends_at: number; guests: number;
   comment: string; table_id: number | null; table_name: string | null; status: BookingStatus; created_at: number;
@@ -34,7 +41,7 @@ export interface Booking {
 
 export interface OrderState {
   k: "order"; step: "type" | "phone" | "address" | "comment" | "pay" | "confirm";
-  type?: OrderType; phone?: string; address?: string; lat?: number; lon?: number; comment?: string; pay?: Pay; total?: number; promo?: string; due?: number;
+  type?: OrderType; phone?: string; address?: string; lat?: number; lon?: number; comment?: string; pay?: Pay; total?: number; promo?: string; due?: number; table?: string;
 }
 export interface BookState {
   k: "book"; step: "date" | "time" | "guests" | "phone" | "comment" | "confirm";
@@ -108,6 +115,16 @@ const MIGRATIONS = [
      address TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL);
    CREATE INDEX places_user ON places(user_id);`,
   "ALTER TABLE items ADD COLUMN badges TEXT NOT NULL DEFAULT '';",
+  // Savatda bitta taom turli qo'shimchalar bilan alohida qator bo'ladi. token: stol QR kodidagi maxfiy qism.
+  `ALTER TABLE items ADD COLUMN options TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE items ADD COLUMN parts TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE orders ADD COLUMN table_name TEXT;
+   ALTER TABLE tables ADD COLUMN token TEXT NOT NULL DEFAULT '';
+   UPDATE tables SET token = lower(hex(randomblob(8)));
+   CREATE TABLE cart_lines (user_id INTEGER NOT NULL, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+     opts TEXT NOT NULL DEFAULT '', qty INTEGER NOT NULL, PRIMARY KEY (user_id, item_id, opts));
+   INSERT INTO cart_lines (user_id, item_id, qty) SELECT user_id, item_id, qty FROM cart;
+   DROP TABLE cart;`,
 ];
 
 /** Buyurtma holatlari qaysi holatga o'tishi mumkin. */
@@ -236,39 +253,67 @@ export class Store {
       : "SELECT * FROM categories ORDER BY id");
   /** Mini App menyusi: tugagan taomlar ham ko'rinadi, faqat ro'yxat oxirida va buyurtma qilib bo'lmaydi. */
   menu = () => this.categories(false).filter((c) => c.visible)
-    .map((c) => ({ ...c, items: this.items(c.id, false).sort((a, b) => b.available - a.available || a.id - b.id) })).filter((c) => c.items.length);
+    .map((c) => ({ ...c, items: this.items(c.id, false).map((i) => ({ ...i, available: this.inStock(i) ? 1 : 0 })).sort((a, b) => b.available - a.available || a.id - b.id) }))
+    .filter((c) => c.items.length)
+    // Faqat kombolardan iborat bo'lim menyu boshida turadi.
+    .sort((a, b) => Number(b.items.every((i) => i.parts !== "[]")) - Number(a.items.every((i) => i.parts !== "[]")));
   category = (id: number) => this.one<Category>("SELECT * FROM categories WHERE id = ?", id);
   addCategory = (name: string) => this.one<Category>("INSERT INTO categories (name) VALUES (?) RETURNING *", name)!;
   renameCategory(id: number, name: string) { this.sql.exec("UPDATE categories SET name = ? WHERE id = ?", name, id); }
   toggleCategory(id: number) { this.sql.exec("UPDATE categories SET visible = 1 - visible WHERE id = ?", id); }
   deleteCategory(id: number) { this.sql.exec("DELETE FROM categories WHERE id = ?", id); }
+  /** onlyAvailable: tarkibida tugagan taom bor kombolar ham chiqmaydi. */
   items = (cat: number, onlyAvailable: boolean) =>
-    this.all<Item>(`SELECT * FROM items WHERE category_id = ? ${onlyAvailable ? "AND available = 1" : ""} ORDER BY id`, cat);
+    this.all<Item>("SELECT * FROM items WHERE category_id = ? ORDER BY id", cat).filter((i) => !onlyAvailable || this.inStock(i));
+  options = (i: Pick<Item, "options">): ItemOption[] => JSON.parse(i.options);
+  parts = (i: Pick<Item, "parts">): Part[] => JSON.parse(i.parts);
+  /** Taom sotuvda, kombo bo'lsa tarkibidagi hamma taom ham. */
+  inStock = (i: Pick<Item, "available" | "parts">): boolean => !!i.available && this.parts(i).every((p) => this.item(p.item)?.available);
+  partsText = (i: Pick<Item, "parts">) => this.parts(i).map((p) => `${this.item(p.item)?.name ?? "?"}${p.qty > 1 ? ` × ${p.qty}` : ""}`).join(", ");
+  /** Tanlangan qo'shimchalar; ro'yxat noto'g'ri yoki eskirgan bo'lsa null. */
+  private choose(i: Pick<Item, "options">, opts: string): ItemOption[] | null {
+    if (!opts) return [];
+    const all = this.options(i), ids = opts.split(".").map(Number);
+    const picked = all.filter((o) => ids.includes(o.id));
+    return picked.length === ids.length && picked.filter((o) => o.kind === "size").length <= 1 ? picked : null;
+  }
   item = (id: number) => this.one<Item>("SELECT * FROM items WHERE id = ?", id);
   /** Mijoz hozir buyurtma qila oladigan taom. */
-  orderable = (id: number) => this.one<Item>(
-    "SELECT i.* FROM items i JOIN categories c ON c.id = i.category_id WHERE i.id = ? AND i.available = 1 AND c.visible = 1", id);
+  orderable = (id: number) => this.all<Item>(
+    "SELECT i.* FROM items i JOIN categories c ON c.id = i.category_id WHERE i.id = ? AND i.available = 1 AND c.visible = 1", id).find(this.inStock);
+  /** Kombolar bo'limi; hali bo'lmasa ochiladi. */
+  comboCategory = () => this.one<Category>("SELECT * FROM categories WHERE name = 'Kombolar'") ?? this.addCategory("Kombolar");
   addItem = (cat: number, name: string, price: number) =>
     this.one<Item>("INSERT INTO items (category_id, name, price) VALUES (?,?,?) RETURNING *", cat, name, price)!;
-  updateItem(id: number, f: "name" | "price" | "description" | "photo" | "badges", v: string | number | null) {
+  updateItem(id: number, f: "name" | "price" | "description" | "photo" | "badges" | "options" | "parts", v: string | number | null) {
     this.sql.exec(`UPDATE items SET ${f} = ? WHERE id = ?`, v, id);
   }
   toggleItem(id: number) { this.sql.exec("UPDATE items SET available = 1 - available WHERE id = ?", id); }
   deleteItem(id: number) { this.sql.exec("DELETE FROM items WHERE id = ?", id); }
 
-  // --- Savat ---
-  cart = (user: number) => this.all<CartLine>(
-    `SELECT i.id item_id, i.name, i.price, c.qty FROM cart c JOIN items i ON i.id = c.item_id JOIN categories k ON k.id = i.category_id
-     WHERE c.user_id = ? AND i.available = 1 AND k.visible = 1 ORDER BY i.category_id, i.id`, user);
-  changeCart(user: number, item: number, delta: number): number {
-    const cur = this.one<{ qty: number }>("SELECT qty FROM cart WHERE user_id = ? AND item_id = ?", user, item)?.qty ?? 0;
-    if (delta > 0 && !this.orderable(item)) return cur;
-    const qty = Math.min(50, Math.max(0, cur + delta));
-    if (qty) this.sql.exec("INSERT INTO cart VALUES (?,?,?) ON CONFLICT DO UPDATE SET qty = excluded.qty", user, item, qty);
-    else this.sql.exec("DELETE FROM cart WHERE user_id = ? AND item_id = ?", user, item);
+  // --- Savat: (taom, qo'shimchalar) juftligi bitta qator ---
+  cart = (user: number): CartLine[] => this.all<Item & { qty: number; opts: string }>(
+    `SELECT i.*, c.qty, c.opts FROM cart_lines c JOIN items i ON i.id = c.item_id JOIN categories k ON k.id = i.category_id
+     WHERE c.user_id = ? AND i.available = 1 AND k.visible = 1 ORDER BY i.category_id, i.id, c.opts`, user).flatMap((i) => {
+    const picked = this.choose(i, i.opts);
+    if (!picked || !this.inStock(i)) return [];
+    const note = picked.map((o) => o.name).join(", ") || this.partsText(i);
+    return [{ item_id: i.id, name: i.name, price: picked.reduce((a, o) => a + o.price, i.price), qty: i.qty, opts: i.opts, ...(note ? { with: note } : {}) }];
+  });
+  changeCart(user: number, item: number, delta: number, opts = ""): number {
+    const cur = this.one<{ qty: number }>("SELECT qty FROM cart_lines WHERE user_id = ? AND item_id = ? AND opts = ?", user, item, opts)?.qty ?? 0;
+    return this.setCart(user, item, cur + delta, opts);
+  }
+  /** Yangi sonni qaytaradi; sotuvda yo'q taomning sonini oshirib bo'lmaydi. */
+  setCart(user: number, item: number, want: number, opts = ""): number {
+    const cur = this.one<{ qty: number }>("SELECT qty FROM cart_lines WHERE user_id = ? AND item_id = ? AND opts = ?", user, item, opts)?.qty ?? 0;
+    if (want > cur && !this.orderable(item)) return cur;
+    const qty = Math.min(50, Math.max(0, want));
+    if (qty) this.sql.exec("INSERT INTO cart_lines VALUES (?,?,?,?) ON CONFLICT DO UPDATE SET qty = excluded.qty", user, item, opts, qty);
+    else this.sql.exec("DELETE FROM cart_lines WHERE user_id = ? AND item_id = ? AND opts = ?", user, item, opts);
     return qty;
   }
-  clearCart(user: number) { this.sql.exec("DELETE FROM cart WHERE user_id = ?", user); }
+  clearCart(user: number) { this.sql.exec("DELETE FROM cart_lines WHERE user_id = ?", user); }
 
   totals(lines: CartLine[], type: OrderType, promo: Promo | null = null) {
     const s = this.settings();
@@ -285,11 +330,6 @@ export class Store {
     return isOpenAt(this.now(), s.open_time, s.close_time) ? null : "closed";
   }
 
-  setCart(user: number, item: number, qty: number) {
-    const cur = this.cart(user).find((l) => l.item_id === item)?.qty ?? 0;
-    return this.changeCart(user, item, qty - cur);
-  }
-
   // --- Buyurtmalar ---
   orderByKey(user: number, key: string): Order | undefined {
     const r = this.one<{ id: number }>("SELECT id FROM orders WHERE user_id = ? AND client_key = ?", user, key);
@@ -304,11 +344,11 @@ export class Store {
       const promo = s.promo ? this.promoFor(user, s.promo) : null;
       const { fee, discount, total } = this.totals(lines, s.type, promo);
       const { id } = this.one<{ id: number }>(
-        `INSERT INTO orders (user_id, phone, type, address, lat, lon, comment, pay, lines, delivery_fee, total, created_at, client_key, discount, promo, due_at)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+        `INSERT INTO orders (user_id, phone, type, address, lat, lon, comment, pay, lines, delivery_fee, total, created_at, client_key, discount, promo, due_at, table_name)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
         user, s.phone, s.type, s.address ?? "", s.lat ?? null, s.lon ?? null, s.comment ?? "", s.pay,
         JSON.stringify(lines), fee, total, this.now(), key,
-        discount, promo?.code ?? null, s.due ?? null)!;
+        discount, promo?.code ?? null, s.due ?? null, s.table ?? null)!;
       this.clearCart(user);
       return this.order(id)!;
     });
@@ -352,7 +392,8 @@ export class Store {
   // --- Stollar va bronlar ---
   tables = () => this.all<Table>("SELECT * FROM tables ORDER BY id");
   table = (id: number) => this.one<Table>("SELECT * FROM tables WHERE id = ?", id);
-  addTable(name: string, seats: number) { this.sql.exec("INSERT INTO tables (name, seats) VALUES (?,?)", name, seats); }
+  tableByToken = (token: string) => (token ? this.one<Table>("SELECT * FROM tables WHERE token = ?", token) : undefined);
+  addTable(name: string, seats: number) { this.sql.exec("INSERT INTO tables (name, seats, token) VALUES (?,?,lower(hex(randomblob(8))))", name, seats); }
   tableUpcoming = (id: number) => this.one<{ n: number }>(
     "SELECT count(*) n FROM bookings WHERE table_id = ? AND status = 'confirmed' AND ends_at > ?", id, this.now())!.n;
   deleteTable(id: number): boolean {

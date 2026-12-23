@@ -30,7 +30,7 @@ export default {
     if (url.pathname.startsWith("/api/") && req.method === "POST") {
       const method = url.pathname.slice(5);
       const initData = req.headers.get("x-init-data") ?? "";
-      const upload = method.startsWith("photo/");
+      const upload = /^(photo|qr)\//.test(method);
       const raw = await req.arrayBuffer();
       if (raw.byteLength > (upload ? 5_000_000 : 50_000)) return Response.json({ error: "Fayl juda katta" }, { status: 413 });
       let args: Record<string, unknown> | Uint8Array = new Uint8Array(raw);
@@ -38,7 +38,7 @@ export default {
         try { args = JSON.parse(new TextDecoder().decode(raw)); } catch { args = {}; }
         if (typeof args !== "object" || args === null || Array.isArray(args)) args = {};
       }
-      const r = await cafe.api(initData, upload ? method.slice(6) : method, args);
+      const r = await cafe.api(initData, method, args);
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
     const photo = /^\/photo\/(\d{1,10})$/.exec(url.pathname);

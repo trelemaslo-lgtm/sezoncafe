@@ -28,27 +28,33 @@ export const BOOKING_STATUS: Record<BookingStatus, string> = {
 };
 export const PAY = { cash: "💵 Naqd", card: "💳 Karta" } as const;
 
-export const linesText = (lines: Pick<CartLine, "name" | "price" | "qty">[]) =>
-  lines.map((l) => `• ${esc(l.name)} × ${l.qty} = ${money(l.price * l.qty)}`).join("\n");
+/** Stolga buyurtmada "olib ketishga tayyor" degan holat mos kelmaydi. */
+export const orderStatus = (o: Pick<Order, "status" | "type">) => (o.type === "table" && o.status === "ready" ? "🍽 Tayyor, stolga olib kelinmoqda" : ORDER_STATUS[o.status]);
+/** Buyurtma qayerga: manzil, stol yoki olib ketish. */
+export const orderPlace = (o: Pick<Order, "type" | "address" | "table_name">) =>
+  o.type === "delivery" ? `🛵 Manzil: ${esc(o.address)}` : o.type === "table" ? `🍽 <b>${esc(o.table_name ?? "Stol")}</b> (stolga)` : "🏃 Olib ketish";
+
+export const linesText = (lines: CartLine[]) =>
+  lines.map((l) => `• ${esc(l.name)}${l.with ? ` (${esc(l.with)})` : ""} × ${l.qty} = ${money(l.price * l.qty)}`).join("\n");
 
 /** Mijozga buyurtmadan keyin boradigan chek. */
 export function receiptText(o: Order, cafe: string): string {
   const parts = [`🧾 <b>${esc(cafe)}</b>`, `Chek №${o.id}, ${fmtDateTime(o.created_at)}`, "", linesText(o.lines)];
   if (o.type === "delivery") parts.push(`Yetkazish: ${o.delivery_fee ? money(o.delivery_fee) : "bepul"}`);
   if (o.discount) parts.push(`Chegirma: −${money(o.discount)}`);
-  parts.push(`<b>Jami: ${money(o.total)}</b>`, `To'lov: ${PAY[o.pay]}`, "", "💚 <b>Xaridingiz uchun rahmat!</b> Yoqimli ishtaha!", `Buyurtma №${o.id} qabul qilinganda xabar beramiz.`);
+  parts.push(`<b>Jami: ${money(o.total)}</b>`, `To'lov: ${PAY[o.pay]}`, ...(o.type === "table" ? [orderPlace(o)] : []), "", "💚 <b>Xaridingiz uchun rahmat!</b> Yoqimli ishtaha!", `Buyurtma №${o.id} qabul qilinganda xabar beramiz.`);
   return parts.join("\n");
 }
 
 export function orderText(o: Order, forAdmin: boolean): string {
-  const parts = [`<b>Buyurtma №${o.id}</b> (${fmtDateTime(o.created_at)})`, ORDER_STATUS[o.status], "", linesText(o.lines)];
+  const parts = [`<b>Buyurtma №${o.id}</b> (${fmtDateTime(o.created_at)})`, orderStatus(o), "", linesText(o.lines)];
   if (o.type === "delivery") parts.push(`Yetkazish: ${o.delivery_fee ? money(o.delivery_fee) : "bepul"}`);
   if (o.discount) parts.push(`Chegirma (${esc(o.promo ?? "")}): −${money(o.discount)}`);
   parts.push(`<b>Jami: ${money(o.total)}</b>`, "", ...(o.due_at ? [`⏰ <b>${fmtDateTime(o.due_at)}</b> ga`] : []), `To'lov: ${PAY[o.pay]}`);
-  parts.push(o.type === "delivery" ? `🛵 Manzil: ${esc(o.address)}` : "🏃 Olib ketish");
+  parts.push(orderPlace(o));
   if (o.lat != null && forAdmin) parts.push(`📍 <a href="https://maps.google.com/?q=${o.lat},${o.lon}">Xaritada ochish</a>`);
   if (o.comment) parts.push(`💬 ${esc(o.comment)}`);
-  if (forAdmin) parts.push(`👤 <a href="tg://user?id=${o.user_id}">${esc(o.user_name)}</a>, ${esc(o.phone)}`);
+  if (forAdmin) parts.push(`👤 <a href="tg://user?id=${o.user_id}">${esc(o.user_name)}</a>${o.phone ? `, ${esc(o.phone)}` : ""}`);
   return parts.join("\n");
 }
 

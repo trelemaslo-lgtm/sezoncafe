@@ -13,7 +13,8 @@
   --color-ink: #231302; --color-ink-2: #46351f; --color-muted: #655a49; --color-rule: #cfd8c6;
   --color-accent: #47703a; --color-accent-ink: #ffffff; --color-accent-soft: #dcebd1; --color-focus: #2f5a22;
   --color-error: #a52a1c; --color-success: #356128; --color-star: #b57a10;
-  --b-best: #231302; --b-best-ink: #ffd77a; --b-hot: #c8321b; --b-hot-ink: #ffffff; --b-zor: #f0a21c; --b-zor-ink: #231302; --b-new: #dcebd1; --b-new-ink: #1f4214; --slip: #fffdf8; --slip-ink: #231302; --slip-muted: #655a49; --slip-rule: #cbbfa9; --pin-new: #f0a21c; --pin-new-ink: #231302; --pin-done: #6f6656; --tiles: none; --glass: rgb(255 255 255 / 0.62); --glass-bar: rgb(255 255 255 / 0.55); --glass-solid: #fbfdf9;
+  --b-best: #231302; --b-best-ink: #ffd77a; --b-hot: #c8321b; --b-hot-ink: #ffffff; --b-zor: #f0a21c; --b-zor-ink: #231302; --b-new: #dcebd1; --b-new-ink: #1f4214; --b-combo: #47703a; --b-combo-ink: #ffffff; --print-green: #47703a; --slip: #fffdf8; --slip-ink: #231302; --slip-muted: #655a49; --slip-rule: #cbbfa9; --pin-new: #f0a21c; --pin-new-ink: #231302; --pin-done: #6f6656; --map-land: #f3f5ee; --map-green: #cfe5bd; --map-water: #b4d8e4; --map-block: #eaeee3; --map-building: #dcdfd0; --map-road: #ffffff; --map-casing: #d5d9c9; --map-main: #f6d99a; --map-text: #46351f; --map-halo: #ffffff;
+  --heat-0: #9ccb7e00; --heat-1: #9ccb7e; --heat-2: #f0a21c; --heat-3: #c8321b; --glass: rgb(255 255 255 / 0.62); --glass-bar: rgb(255 255 255 / 0.55); --glass-solid: #fbfdf9;
   --glass-knob: rgb(255 255 255 / 0.84);
   --glass-edge: rgb(255 255 255 / 0.95); --glass-line: rgb(71 112 58 / 0.18); --glass-low: rgb(71 112 58 / 0.12);
   --glass-shadow: 0 10px 30px -12px rgb(35 19 2 / 0.28);
@@ -30,7 +31,8 @@
   --color-ink: #f3eee2; --color-ink-2: #dcd5c4; --color-muted: #b0ae9d; --color-rule: #35432e;
   --color-accent: #9cc983; --color-accent-ink: #14200d; --color-accent-soft: #2d4422; --color-focus: #b7de9f;
   --color-error: #f39c8d; --color-success: #a5d28d; --color-star: #e8b64c;
-  --pin-done: #8d8674; --tiles: invert(1) hue-rotate(180deg) saturate(0.55) brightness(1.05) contrast(0.88); --glass: rgb(42 55 35 / 0.6); --glass-bar: rgb(38 50 32 / 0.6); --glass-solid: #1d2718;
+  --pin-done: #8d8674; --map-land: #182013; --map-green: #24381a; --map-water: #16323d; --map-block: #1c2617; --map-building: #2f3b28; --map-road: #3a4733; --map-casing: #28321f; --map-main: #6d5a2c; --map-text: #dcd5c4; --map-halo: #11170e;
+  --glass: rgb(42 55 35 / 0.6); --glass-bar: rgb(38 50 32 / 0.6); --glass-solid: #1d2718;
   --glass-knob: rgb(29 39 24 / 0.84);
   --glass-edge: rgb(255 255 255 / 0.22); --glass-line: rgb(200 230 180 / 0.16); --glass-low: rgb(0 0 0 / 0.3);
   --glass-shadow: 0 12px 34px -12px rgb(0 0 0 / 0.7);

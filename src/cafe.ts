@@ -69,6 +69,13 @@ export function createBot(token: string, setupCode: string, appUrl: string, stor
       const role = store.useInvite(ctx.from!.id, arg.slice(4));
       return start(ctx, role ? "✅ Siz endi adminsiz. «🛠 Admin» tugmasini bosing." : "Bu taklif havolasi eskirgan yoki ishlatilgan.");
     }
+    // Stoldagi QR kod: ilova shu stol bilan ochiladi.
+    const table = arg.startsWith("t_") ? store.tableByToken(arg.slice(2)) : undefined;
+    if (table) {
+      await ctx.reply(`🍽 <b>${esc(table.name)}</b>\n\nMenyuni oching va buyurtma bering, taomni stolingizga olib kelamiz.`,
+        { ...HTML, reply_markup: new InlineKeyboard().webApp("📱 Menyuni ochish", `${appUrl}?table=${table.token}`) });
+      return;
+    }
     return start(ctx);
   });
 
@@ -161,7 +168,7 @@ export class Cafe extends DurableObject<Env> {
     if (!user) return fail(401, "Seans tugadi. Ilovani yopib, botdan qayta oching.");
     try {
       const api = createApi(this.store, (await this.ready()).api);
-      const data = args instanceof Uint8Array ? await api.uploadPhoto(user.id, Number(method), args) : await api.call(user, method, args);
+      const data = args instanceof Uint8Array ? await api.upload(user.id, method, args) : await api.call(user, method, args);
       await this.schedule();
       return { status: 200, body: JSON.stringify({ data: data ?? null }) };
     } catch (e) {
