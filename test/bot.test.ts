@@ -2,7 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { signInitData, createApi, verifyInitData } from "../src/api";
-import { type Cafe, createBot, type Env, runJobs, webhookSecret } from "../src/cafe";
+import { type Cafe, createBot, type Env, runJobs, seedOwner, webhookSecret } from "../src/cafe";
 import { parseMoney, parsePhone } from "../src/format";
 import { Store } from "../src/store";
 import { bookingSlots, dayLabel, dayStart, fmtDateTime, isOpenAt } from "../src/time";
@@ -102,6 +102,15 @@ describe("rollar", () => {
     expect(s.store.settings().orders_open).toBe("1");
     await s.send(ANN, "/admin");
     expect(s.to(ANN)).not.toContain("Admin boshqaruvi");
+  }));
+  it("OWNER_ID faqat egasi yo'q paytda ishlaydi", () => withSim(async (s) => {
+    seedOwner(s.store, undefined); seedOwner(s.store, "abc");
+    expect(s.store.hasOwner()).toBe(false);
+    seedOwner(s.store, ` ${ANN}\n`); seedOwner(s.store, String(BOB));
+    expect(s.store.role(ANN)).toBe("owner");
+    expect(s.store.role(BOB)).toBeUndefined();
+    await s.send(ANN, "/admin");
+    expect(s.to(ANN)).toContain("Admin boshqaruvi");
   }));
   it("taklif havolasi bir marta ishlaydi; oddiy admin taklif qila olmaydi", () => withSim(async (s) => {
     await s.send(OWNER, "/start own_s3cret");

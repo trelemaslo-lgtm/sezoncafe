@@ -14,6 +14,8 @@ export interface Env {
   CAFE: DurableObjectNamespace<Cafe>;
   BOT_TOKEN: string;
   SETUP_CODE: string;
+  /** Bot egasining Telegram raqamli ID'si (ixtiyoriy, SETUP_CODE havolasi o'rniga). */
+  OWNER_ID?: string;
   /** Mini App manzili, masalan https://sezoncafe-bot.example.workers.dev/app/ */
   APP_URL: string;
 }
@@ -92,6 +94,14 @@ export function createBot(token: string, setupCode: string, appUrl: string, stor
   return root;
 }
 
+/** Hali egasi yo'q bo'lsa, OWNER_ID ni egasi qiladi. */
+export function seedOwner(store: Store, ownerId: string | undefined) {
+  const id = Number(ownerId?.trim());
+  if (!Number.isSafeInteger(id) || id <= 0 || store.hasOwner()) return;
+  if (!store.user(id)) store.touchUser(id, "Bot egasi");
+  store.claimOwner(id);
+}
+
 /** Bron eslatmalari va ommaviy xabarning navbatdagi bo'lagi. */
 export async function runJobs(api: Api, store: Store) {
   for (const b of store.takeReminders()) await notify(api, b.user_id, `⏰ Eslatma: bugun broningiz bor.\n\n${bookingText(b, false)}`);
@@ -107,6 +117,11 @@ export class Cafe extends DurableObject<Env> {
   bot?: Bot<Ctx>;
   // Nusxalashda qo'shilib qolgan bo'sh joylar tokenni buzmasin.
   private token = cleanToken(this.env.BOT_TOKEN);
+
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    seedOwner(this.store, env.OWNER_ID);
+  }
 
   private async ready(): Promise<Bot<Ctx>> {
     if (!this.bot) {

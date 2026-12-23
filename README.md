@@ -16,7 +16,7 @@ Restoran uchun Telegram bot: menyu, savat, yetkazib berish yoki olib ketish, joy
 2. `npm install`, keyin `npm run deploy`.
 3. `npx wrangler secret put BOT_TOKEN` va `npx wrangler secret put SETUP_CODE` (o'zingiz o'ylab topgan uzun kod: faqat harf va raqam, 60 belgigacha).
 4. `wrangler.jsonc` dagi `APP_URL` ni o'z manzilingizga almashtiring. Brauzerda `https://<worker manzili>/setup` ni oching: bot Telegram'ga ulanadi.
-5. `https://t.me/<bot>?start=own_<SETUP_CODE>` havolasini oching: siz bot egasi bo'lasiz. Kod faqat birinchi marta ishlaydi.
+5. `https://t.me/<bot>?start=own_<SETUP_CODE>` havolasini oching: siz bot egasi bo'lasiz. Kod faqat birinchi marta ishlaydi. Yoki havola o'rniga Telegram ID'ingizni `OWNER_ID` nomli maxfiy qiymat qilib kiriting.
 
 Token va kodni repozitoriyga yozmang, u ochiq.
 
