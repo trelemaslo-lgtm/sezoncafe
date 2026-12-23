@@ -17,7 +17,7 @@ body { min-height: 100dvh; padding-top: var(--safe-t); }
 .lens { background: linear-gradient(180deg, var(--glass-edge), transparent 38%), var(--glass-bar); background-blend-mode: soft-light; -webkit-backdrop-filter: blur(16px) saturate(1.7); backdrop-filter: blur(16px) saturate(1.7); }
 /* Chromium (Android) shisha chetida tasvirni sindiradi; boshqalarda oddiy xiralashtirish qoladi. */
 .refract .lens { backdrop-filter: url("#lens") blur(9px) saturate(1.7); }
-@media (prefers-reduced-transparency: reduce) { .glass, .lens, .refract .lens { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+@media (prefers-reduced-transparency: reduce) { .glass, .lens, .refract .lens, .sheet { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
 button { color: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .view { max-width: 640px; margin-inline: auto; padding: var(--space-md) var(--space-md) calc(var(--tabs-h) + var(--safe-b) + var(--space-3xl)); outline: none; }
@@ -48,7 +48,7 @@ button { color: inherit; touch-action: manipulation; -webkit-tap-highlight-color
 /* Bo'lim tugmalari */
 .chips { position: sticky; top: calc(var(--safe-t) + var(--space-xs)); z-index: var(--z-sticky); display: flex; gap: var(--space-2xs); padding: var(--space-2xs); overflow-x: auto; scrollbar-width: none; border-radius: var(--radius-pill); }
 .chips::-webkit-scrollbar { display: none; }
-.chip { flex: none; min-height: 44px; padding: 0 var(--space-sm); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--color-muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
+.chip { flex: none; min-height: 48px; padding: 0 var(--space-md); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--color-muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
 .chip[aria-current="true"] { background: var(--color-accent); color: var(--color-accent-ink); }
 .chip:active { opacity: 0.75; }
 
@@ -137,14 +137,43 @@ fieldset { margin-inline: 0; padding: 0; border: 0; min-width: 0; }
 .toggle:disabled { opacity: 0.6; cursor: progress; }
 
 /* Bosh qism: logotip va qidiruv */
-.brand { display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: center; gap: var(--space-md); }
-.brand img { width: 116px; height: auto; }
+.brand { display: grid; grid-template-columns: 136px minmax(0, 1fr); align-items: center; gap: var(--space-md); }
+.brand img { width: 136px; height: auto; }
 .search input { width: 100%; min-height: 48px; padding: 0 var(--space-md); border: 1px solid var(--color-muted); border-radius: var(--radius-pill); background: var(--color-paper-hi); color: var(--color-ink); }
 .strip { display: flex; gap: var(--space-sm); margin: 0 calc(var(--space-md) * -1); padding: var(--space-2xs) var(--space-md) var(--space-md); overflow-x: auto; scrollbar-width: none; list-style: none; scroll-snap-type: x proximity; }
 .strip::-webkit-scrollbar, .days::-webkit-scrollbar { display: none; }
-.strip > li { flex: 0 0 168px; display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-xs); padding: var(--space-sm); border-radius: var(--radius-card); scroll-snap-align: center; }
-.strip img { margin-bottom: var(--space-xs); width: 100%; aspect-ratio: 4 / 3; height: auto; object-fit: cover; border-radius: var(--radius-in); }
-.strip h3 { font-size: var(--text-md); letter-spacing: 0; }
+.strip > li { flex: 0 0 min(74vw, 280px); scroll-snap-align: center; }
+
+/* Menyu: katta rasmli kartalar */
+.section h2 { font-size: var(--text-2xl); }
+.foods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
+.food { position: relative; display: flex; flex-direction: column; min-width: 0; padding: var(--space-2xs); border-radius: var(--radius-card); }
+.food.wide { grid-column: 1 / -1; }
+.food .open { flex: 1; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; border-radius: var(--radius-shot); transition: scale var(--dur-short) var(--ease-out); }
+.food .open:active { scale: 0.98; }
+.shot { display: grid; place-items: center; overflow: hidden; aspect-ratio: 1; border-radius: var(--radius-shot); background: radial-gradient(circle at 50% 40%, var(--color-paper-hi), var(--color-paper-3)); }
+.shot > img:not(.pic3d) { width: 100%; height: 100%; object-fit: cover; }
+.food.wide .shot, .strip .shot { aspect-ratio: 8 / 5; }
+.food .text { flex: 1; display: flex; flex-direction: column; padding: var(--space-sm) var(--space-xs) var(--space-xs); }
+.food .text > * + * { margin-top: var(--space-2xs); }
+.food h3 { font-size: var(--text-lg); font-weight: 600; letter-spacing: 0; }
+.food.wide h3 { font-size: var(--text-xl); }
+.food .text > .cost { margin-top: auto; padding-top: var(--space-2xs); font-size: var(--text-lg); font-weight: 650; color: var(--color-focus); }
+.food > .iconbtn { position: absolute; inset: var(--space-xs) var(--space-xs) auto auto; border: 1px solid var(--glass-line); background: var(--glass-knob); color: var(--color-ink-2); box-shadow: inset 0 1px 0 var(--glass-edge); }
+.food > .iconbtn[aria-pressed="true"] { color: var(--color-accent); }
+.food .step { justify-content: space-between; margin: 0 var(--space-2xs) var(--space-2xs); }
+.food .step.zero { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-accent-ink); }
+.step .word { display: none; }
+.food .step.zero button:last-child { display: flex; align-items: center; justify-content: center; gap: var(--space-2xs); width: 100%; font-weight: 500; }
+.food .step.zero .word { display: inline; }
+
+/* Taom sahifasi: rasm ustiga chiqib turgan shisha varaq */
+.stage { margin: calc(var(--space-md) * -1) calc(var(--space-md) * -1) 0; }
+.cover { display: grid; width: 100%; height: auto; aspect-ratio: 1; max-height: 62vh; object-fit: cover; border-radius: 0; }
+.sheet { position: relative; margin: -72px var(--space-md) 0; padding: var(--space-lg) var(--space-md); border-radius: var(--radius-card); background: var(--glass-knob); -webkit-backdrop-filter: blur(18px) saturate(1.6); backdrop-filter: blur(18px) saturate(1.6); }
+.sheet > * + * { margin-top: var(--space-md); }
+.sheet .price { font-size: var(--text-xl); }
+
 .panel { padding: var(--space-xs) var(--space-md); border-radius: var(--radius-card); }
 .form { padding: var(--space-md); border-radius: var(--radius-card); }
 .form > * + * { margin-top: var(--space-md); }

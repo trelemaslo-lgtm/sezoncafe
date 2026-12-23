@@ -127,15 +127,17 @@ export async function render(keepScroll = false) {
 }
 
 // --- Menyu ---
-function dish(i) {
-  const counter = stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name });
-  const text = h("button", { type: "button", className: "open info", onclick: () => go(`item/${i.id}`) },
-    h("h3", { className: "wrap" }, i.name), i.description && h("p", { className: "small muted clamp" }, i.description));
-  const foot = h("div", { className: "foot" }, h("span", { className: "price" }, money(i.price)), counter);
-  return h("li", { className: `dish ${i.photo ? "pic" : ""}` },
-    i.photo ? [h("img", { src: i.photo, alt: "", width: 84, height: 84, loading: "lazy" }), h("div", null, text, foot)]
-      : [h("div", { className: "info" }, text, h("p", { className: "price" }, money(i.price))), counter]);
+/** Taom rasmi; rasm yo'q bo'lsa 3D ikonka. */
+const shot = (i, w, ht) => h("div", { className: "shot" }, i.photo ? h("img", { src: i.photo, alt: "", width: w, height: ht, loading: "lazy" }) : pic("menu", 104));
+/** Katta taom kartasi. wide: butun kenglikda, tavsifi bilan. */
+function food(i, wide = false) {
+  return h("li", { className: `food glass ${wide ? "wide" : ""}` },
+    h("button", { type: "button", className: "open", onclick: () => go(`item/${i.id}`) }, shot(i, wide ? 640 : 320, wide ? 400 : 320),
+      h("div", { className: "text" }, h("h3", { className: "wrap" }, i.name), i.description && h("p", { className: "small muted clamp" }, i.description), h("p", { className: "price cost" }, money(i.price)))),
+    heart(i), stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name }));
 }
+// Toq sonli ro'yxatda birinchi taom keng turadi, shunda oxirgi qatorda bo'sh joy qolmaydi.
+const foods = (list) => h("ul", { className: "foods" }, list.map((i, n) => food(i, n === 0 && list.length % 2 === 1)));
 const closedNote = (c) => c.block && h("p", { className: "notice" },
   c.block === "off" ? "Hozircha buyurtma qabul qilmayapmiz. Menyuni ko'rib turishingiz mumkin." : `Hozir yopiqmiz. Buyurtmani ${c.open} dan ${c.close} gacha qabul qilamiz.`);
 
@@ -156,20 +158,18 @@ function menuScreen() {
     const q = S.query.trim().toLowerCase();
     if (q || S.onlyFav) {
       const found = menu.flatMap((c) => c.items).filter((i) => (!q || `${i.name} ${i.description}`.toLowerCase().includes(q)) && (!S.onlyFav || isFav(i.id)));
-      body.replaceChildren(found.length ? h("ul", { className: "list glass" }, found.map(dish))
+      body.replaceChildren(found.length ? foods(found)
         : q ? empty("Topilmadi", "Boshqa so'z bilan qidirib ko'ring.") : empty("Sevimlilar bo'sh", "Taom yonidagi yurakchani bosing, u shu yerda saqlanadi."));
       return;
     }
     const top = popular.map(item).filter(Boolean);
-    const sections = menu.map((c) => h("section", { className: "section", id: `cat-${c.id}` }, h("h2", { className: "wrap" }, c.name), h("ul", { className: "list glass" }, c.items.map(dish))));
+    const sections = menu.map((c) => h("section", { className: "section", id: `cat-${c.id}` }, h("h2", { className: "wrap" }, c.name), foods(c.items)));
     const chips = menu.length > 1 && h("div", { className: "chips glass lens" }, menu.map((c, n) => h("button", {
       type: "button", className: "chip", "aria-current": String(n === 0),
       onclick: () => $(`cat-${c.id}`).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }),
     }, c.name)));
     body.replaceChildren(...[
-      top.length >= 3 && h("section", { className: "section" }, h("h2", null, "Ko'p buyurtma qilinadi"), h("ul", { className: "strip" }, top.map((i) => h("li", { className: "glass" },
-        h("button", { type: "button", className: "open", onclick: () => go(`item/${i.id}`) }, i.photo && h("img", { src: i.photo, alt: "", width: 168, height: 126, loading: "lazy" }), h("h3", { className: "wrap" }, i.name)),
-        h("div", null, h("p", { className: "price small" }, money(i.price)), stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name })))))),
+      top.length >= 3 && h("section", { className: "section" }, h("h2", null, "Ko'p buyurtma qilinadi"), h("ul", { className: "strip" }, top.map((i) => food(i)))),
       chips, ...sections].filter(Boolean));
     if (!chips) return;
     spy = new IntersectionObserver((es) => {
@@ -191,9 +191,9 @@ function itemScreen(id) {
   const i = item(id);
   if (!i) return [empty("Taom topilmadi", "U menyudan olingan bo'lishi mumkin.", button("Menyuga qaytish", "primary", () => go("menu")))];
   return [
-    i.photo && h("img", { className: "photo", src: i.photo, alt: i.name, width: 640, height: 480 }),
-    h("div", { className: "head" }, h("div", { className: "split" }, h("h1", { className: "wrap" }, i.name), heart(i)), i.description && h("p", { className: "wrap" }, i.description)),
-    h("div", { className: "panel glass dish" }, h("strong", { className: "price" }, money(i.price)), stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name })),
+    h("div", { className: "stage" }, i.photo ? h("img", { className: "cover", src: i.photo, alt: i.name, width: 640, height: 640 }) : h("div", { className: "cover shot" }, pic("menu", 190, "float")),
+      h("section", { className: "sheet glass" }, h("div", { className: "split" }, h("h1", { className: "wrap" }, i.name), heart(i)), i.description && h("p", { className: "wrap" }, i.description),
+        h("div", { className: "split" }, h("strong", { className: "price" }, money(i.price)), stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name })))),
     button("Menyuga qaytish", "quiet block", () => go("menu")),
   ];
 }

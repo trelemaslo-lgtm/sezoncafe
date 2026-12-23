@@ -120,7 +120,7 @@ export function stepper(value, onChange, { min = 0, max = 50, label = "" } = {})
     out.textContent = String(value); sync(); pop(out); onChange(value, d > 0 ? plus : null);
   };
   const minus = h("button", { type: "button", ariaLabel: `${label}: kamaytirish`, onclick: () => set(-1) }, icon("minus"));
-  const plus = h("button", { type: "button", ariaLabel: `${label}: ko'paytirish`, onclick: () => set(1) }, icon("plus"));
+  const plus = h("button", { type: "button", ariaLabel: `${label}: ko'paytirish`, onclick: () => set(1) }, icon("plus"), h("span", { className: "word" }, "Savatga"));
   const sync = () => { minus.disabled = value <= min; plus.disabled = value >= max; box.classList.toggle("zero", value === 0); };
   const box = h("div", { className: "step" }, minus, out, plus);
   sync();
