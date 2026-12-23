@@ -32,6 +32,45 @@ export function icon(name) {
   return s;
 }
 
+/**
+ * Sahifa surilganda tepadan chiqib ketayotgan bloklar kesilmasdan, silliq xiralashib kichrayadi.
+ * Shisha panelning o'zi xiralashadi, uni o'ragan blok emas: aks holda shisha ortidagi xiralik yo'qolib qoladi.
+ */
+export function fadeTop(view) {
+  // Ekranning eng tepasida fon rangidagi parda: blok chetga tiqilib emas, erib yo'qoladi.
+  const veil = h("div", { className: "veil", ariaHidden: "true" }), still = calm();
+  document.body.append(veil);
+  const FIXED = ".chips, .dock, .who, .map, dialog";
+  let faded = new Set(), frame = 0;
+  const run = () => {
+    frame = 0;
+    veil.style.opacity = Math.min(1, scrollY / 48).toFixed(3);
+    if (still) return;
+    const next = [], bar = view.querySelector(".chips, .who")?.getBoundingClientRect();
+    // Yuqoriga yopishgan panel bo'lsa, bloklar uning ostiga kirib yo'qoladi.
+    const edge = bar && bar.top < 24 ? bar.top + bar.height / 2 : 0;
+    const walk = (box) => {
+      for (const el of box.children) {
+        const r = el.getBoundingClientRect();
+        if (r.top >= edge) { if (r.left < innerWidth && r.top > innerHeight) break; continue; }
+        if (r.bottom <= edge - 40 || r.right <= 0 || r.left >= innerWidth || !r.height || el.matches(FIXED)) continue;
+        const tall = r.height > innerHeight * 0.55, wraps = !el.matches(".glass") && el.querySelector(".glass, .chips");
+        if (el.children.length && (tall || wraps)) { walk(el); continue; }
+        next.push([el, Math.max(0, Math.min(1, ((r.bottom - edge) / el.offsetHeight) * 1.2))]);
+      }
+    };
+    walk(view);
+    const now = new Set(next.map(([el]) => el));
+    for (const el of faded) if (!now.has(el)) el.style.opacity = el.style.scale = el.style.transformOrigin = "";
+    for (const [el, k] of next) {
+      el.style.opacity = k.toFixed(3); el.style.scale = (0.9 + 0.1 * k).toFixed(4);
+      el.style.transformOrigin = "50% 100%"; // pastki chet joyida qoladi, o'lchov kadrdan kadrga o'zgarmaydi
+    }
+    faded = now;
+  };
+  addEventListener("scroll", () => { frame ||= requestAnimationFrame(run); }, { passive: true });
+}
+
 /** Yon tomonga suriladigan qatorlarni sichqoncha bilan ham ushlab surish mumkin (barmoq bilan surishni brauzer o'zi bajaradi). */
 export function dragRows() {
   let row, x, left, moved, last, speed;

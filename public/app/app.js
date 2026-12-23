@@ -4,7 +4,7 @@ import { chatScreen } from "./chat.js";
 import { storyRow } from "./stories.js";
 import { postsScreen } from "./posts.js";
 import { pinScreen, profileScreen } from "./profile.js";
-import { api, ask, badges, billLines, button, calm, celebrate, dragRows, empty, field, fly, h, icon, inTelegram, money, pic, place, pop, radios, receipt, signature, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
+import { api, ask, badges, billLines, button, calm, celebrate, dragRows, empty, fadeTop, field, fly, h, icon, inTelegram, money, pic, place, pop, radios, receipt, signature, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view");
@@ -562,7 +562,7 @@ async function start() {
     try { S.boot.unread = await api("unread"); drawTabs(); } catch { /* keyingi safar qayta uriniladi */ }
   }, 20000);
   addEventListener("hashchange", () => render());
-  dragRows();
+  dragRows(); fadeTop(view);
   // Uzoq vaqt fonda turgan bo'lsa, narx va stop-list yangilanadi.
   let seen = Date.now();
   document.addEventListener("visibilitychange", async () => {

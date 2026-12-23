@@ -55,7 +55,10 @@ async function talk(id, load, say, mine, hint) {
     if (!document.hidden) try { take(await load({ after: list.at(-1)?.id ?? 0 })); } catch { /* keyingi safar qayta uriniladi */ }
   }, 4000);
   draw();
-  requestAnimationFrame(() => down());
+  // Ekran hali yig'ilayotgan bo'lishi mumkin: sahifaga qo'yilgach oxirgi xabarga tushiladi.
+  let tries = 300;
+  const settle = () => { if (box.isConnected) down(); else if (tries--) requestAnimationFrame(settle); };
+  requestAnimationFrame(settle);
   return [box, h("div", { className: "dock say glass lens" }, text, send)];
 }
 
