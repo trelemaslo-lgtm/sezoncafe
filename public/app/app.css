@@ -424,8 +424,8 @@ fieldset { margin-inline: 0; padding: 0; border: 0; min-width: 0; }
 .said { white-space: pre-line; overflow-wrap: anywhere; font-size: var(--text-lg); line-height: 1.45; }
 .said.clip { display: -webkit-box; -webkit-line-clamp: 8; -webkit-box-orient: vertical; overflow: hidden; }
 .post .open > * + * { margin-top: var(--space-sm); }
-.snap { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-shot); background: var(--color-paper-2); }
-.post.full .snap { aspect-ratio: auto; max-height: 75dvh; }
+/* Rasm kesilmaydi: juda uzuni ekranga sig'guncha kichrayadi. */
+.snap { display: block; width: 100%; height: auto; max-height: 82dvh; object-fit: contain; border-radius: var(--radius-shot); background: var(--color-paper-2); }
 .post .line { grid-template-columns: 52px minmax(0, 1fr) auto; min-height: 60px; padding: var(--space-2xs) var(--space-sm) var(--space-2xs) var(--space-2xs); border: 1px solid var(--color-rule); border-radius: var(--radius-in); }
 .post .line > img { width: 52px; height: 52px; object-fit: cover; border-radius: var(--radius-in); }
 .acts { display: flex; align-items: center; gap: var(--space-xs); margin-inline-start: calc(var(--space-xs) * -1); }
