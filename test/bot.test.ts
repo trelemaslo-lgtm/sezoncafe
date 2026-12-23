@@ -392,7 +392,7 @@ describe("mini app", () => {
     s.store.toggleItem(2); s.store.deleteItem(2);
     expect((await combo()).items[0].available).toBe(false);
   }));
-  it("stol QR kodi: buyurtma stol nomi bilan, telefonsiz va yetkazishsiz", () => withSim(async (s) => {
+  it("stol QR kodi: buyurtma stol nomi bilan, yetkazishsiz, telefon shart", () => withSim(async (s) => {
     await seeded(s);
     const a = api(s);
     const { token } = s.store.tables()[0]!;
@@ -402,17 +402,62 @@ describe("mini app", () => {
     expect(await a.call(user(ANN), "boot", { table: token })).toMatchObject({ table: "Stol 1" });
     expect(await a.call(user(ANN), "boot", { table: "yolgon" })).toMatchObject({ table: null });
     s.store.setSetting("min_order", "500000");
-    const at = { type: "table", phone: "", address: "", total: 60000 };
+    const at = { type: "table", phone: "901234567", address: "", total: 60000 };
     expect(await err(a.call(user(ANN), "order", order({ ...at, table: "yolgon" })))).toContain("Stol");
+    expect(await err(a.call(user(ANN), "order", order({ ...at, table: token, phone: "" })))).toContain("Telefon");
     s.calls = [];
     await a.call(user(ANN), "order", order({ ...at, table: token }));
     expect(s.to(OWNER)).toContain("Stol 1");
-    expect(s.store.order(1)).toMatchObject({ table_name: "Stol 1", delivery_fee: 0, phone: "" });
+    expect(s.store.order(1)).toMatchObject({ table_name: "Stol 1", delivery_fee: 0, phone: "+998901234567" });
     for (const st of ["accepted", "cooking", "ready"]) await a.call(user(OWNER), "a.moveOrder", { id: 1, status: st });
     expect(s.to(ANN)).toContain("stolga olib kelinmoqda");
     await a.upload(OWNER, "qr/1", new Uint8Array([1]));
     expect(s.calls.at(-1)).toMatchObject({ method: "sendDocument", chat_id: OWNER });
     expect(await err(a.upload(ANN, "qr/1", new Uint8Array([1])))).toContain("Ruxsat");
+  }));
+  it("postlar: layk, izoh, ruxsatlar va bir oydan keyin o'chish", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    const ann = (m: string, x: object = {}) => a.call(user(ANN), m, x as any) as Promise<any>;
+    const boss = (m: string, x: object = {}) => a.call(user(OWNER), m, x as any) as Promise<any>;
+    expect(await err(ann("a.savePost", { text: "Salom" }))).toContain("Ruxsat");
+    expect(await err(boss("a.savePost", { text: " " }))).toContain("Matn");
+    await boss("a.savePost", { text: "Yangi <osh>", item: 1, photo: "filefile1" });
+    await boss("a.savePost", { text: "Ikkinchi" });
+    expect(await ann("boot")).toMatchObject({ newPosts: 2 });
+    expect(await ann("posts")).toMatchObject({ more: false, list: [{ id: 2 }, { id: 1, item: 1, liked: false, photo: "/postphoto/1?v=filefile1" }] });
+    expect((await ann("posts")).list[0].left).toBeUndefined();
+    expect(await ann("boot")).toMatchObject({ newPosts: 0 });
+    expect(await ann("likePost", { id: 1, on: true })).toBe(1);
+    expect(await ann("likePost", { id: 1, on: true })).toBe(1);
+    expect(await a.call(user(BOB), "likePost", { id: 1, on: true })).toBe(2);
+    expect(await ann("likePost", { id: 1, on: false })).toBe(1);
+    s.calls = [];
+    await ann("comment", { id: 1, text: "Zo'r <b>" });
+    await ann("comment", { id: 1, text: "Zo'r <b>" });
+    expect(s.calls.filter((c) => c.chat_id === OWNER)).toHaveLength(1);
+    expect(s.to(OWNER)).toContain("Zo'r &lt;b&gt;");
+    const { list } = await boss("comment", { id: 1, text: "Rahmat" });
+    expect(list).toMatchObject([{ text: "Rahmat", official: true, name: "Sezon cafe" }, { text: "Zo'r <b>", official: false }]);
+    await a.call(user(BOB), "deleteComment", { id: list[1].id });
+    expect(await ann("post", { id: 1 })).toMatchObject({ comments: 2, thread: { list: [{ canDelete: false }, { canDelete: true }] } });
+    await boss("deleteComment", { id: list[1].id });
+    expect(await ann("post", { id: 1 })).toMatchObject({ comments: 1 });
+    for (let i = 0; i < 9; i++) await ann("comment", { id: 2, text: `izoh ${i}` });
+    await ann("comment", { id: 2, text: "yana" });
+    expect(await err(ann("comment", { id: 2, text: "juda ko'p" }))).toContain("Juda ko'p");
+    await boss("a.savePost", { id: 1, text: "Tuzatildi" });
+    expect(await ann("post", { id: 1 })).toMatchObject({ text: "Tuzatildi", item: null, photo: "/postphoto/1?v=filefile1" });
+    // Bir oy o'tdi: post darhol ko'rinmaydi, rejali ish uni bazadan ham o'chiradi.
+    expect(s.store.nextJob()).toBe(NOON + 30 * 86400_000);
+    s.now += 30 * 86400_000;
+    expect(await ann("posts")).toMatchObject({ list: [] });
+    expect(await err(ann("comment", { id: 1, text: "kech" }))).toContain("endi yo'q");
+    await runJobs(s.bot.api, s.store);
+    s.now = NOON;
+    expect(s.store.post(1)).toBeUndefined();
+    expect(s.store.comments(2, 1e9, 9)).toEqual([]);
+    expect(s.store.nextJob()).toBeNull();
   }));
   it("profil: o'zi yozgan ism saqlanadi, tarix sahifalanadi, promokodlar", () => withSim(async (s) => {
     await seeded(s);

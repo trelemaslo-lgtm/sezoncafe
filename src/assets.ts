@@ -21,6 +21,8 @@ import f13 from "../public/app/profile.js";
 import f14 from "../public/app/vendor/maplibre-gl.css";
 import f15 from "../public/app/vendor/maplibre-gl.mjs";
 import f16 from "../public/app/vendor/maplibre-gl-worker.mjs";
+// @ts-expect-error: fayl kod emas, bayt sifatida olinadi
+import f18 from "../public/app/posts.js";
 import f17 from "../public/app/vendor/qrcode.mjs";
 import i0 from "../public/app/icons/admin.webp";
 import i1 from "../public/app/icons/admins.webp";
@@ -37,6 +39,7 @@ import i11 from "../public/app/icons/settings.webp";
 import i12 from "../public/app/icons/stats.webp";
 import i13 from "../public/app/icons/tables.webp";
 import i14 from "../public/app/icons/map.webp";
+import i16 from "../public/app/icons/posts.webp";
 import i15 from "../public/app/icons/profile.webp";
 
 const TYPES: Record<string, string> = {
@@ -65,6 +68,7 @@ const FILES: Record<string, ArrayBuffer> = {
   "icons/tables.webp": i13,
   "icons/map.webp": i14,
   "icons/profile.webp": i15,
+  "icons/posts.webp": i16,
   "admin.js": f0,
   "app.css": f1,
   "app.js": f2,
@@ -83,6 +87,7 @@ const FILES: Record<string, ArrayBuffer> = {
   "vendor/maplibre-gl.mjs": f15,
   "vendor/maplibre-gl-worker.mjs": f16,
   "vendor/qrcode.mjs": f17,
+  "posts.js": f18,
 };
 const etags = new Map<string, string>();
 

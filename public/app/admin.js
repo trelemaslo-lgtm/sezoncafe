@@ -273,7 +273,7 @@ function partsForm(cats, parts, price) {
   return h("section", { className: "form glass" }, h("h2", null, "Kombo tarkibi"), field("Taom qo'shish", pick), list, note);
 }
 /** Rasmni telefonda 1280px JPEG'gacha kichraytiradi. */
-async function shrink(file) {
+export async function shrink(file) {
   const bmp = await createImageBitmap(file, { imageOrientation: "from-image" });
   const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
   const c = h("canvas", { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });

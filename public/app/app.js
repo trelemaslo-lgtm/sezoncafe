@@ -1,5 +1,6 @@
 import { adminScreen } from "./admin.js";
 import { preview } from "./map.js";
+import { postsScreen } from "./posts.js";
 import { pinScreen, profileScreen } from "./profile.js";
 import { api, ask, badges, billLines, button, calm, celebrate, empty, field, fly, h, icon, inTelegram, money, pic, place, pop, radios, receipt, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
 
@@ -70,17 +71,19 @@ function setQty(key, qty, from) {
 // --- Navigatsiya ---
 export const go = (route) => { location.hash = `/${route}`; };
 const route = () => (location.hash.startsWith("#/") ? location.hash.slice(2) : "menu").split("/");
-const TABS = [["menu", "Menyu"], ["book", "Bron"], ["mine", "Buyurtma"], ["profile", "Profil"], ["admin", "Admin"]];
+const TABS = [["menu", "Menyu"], ["posts", "Postlar"], ["book", "Bron"], ["mine", "Buyurtma"], ["profile", "Profil"], ["admin", "Admin"]];
 
-function drawTabs() {
+export function drawTabs() {
   const bar = $("tabs"), cur = route()[0];
   const tabs = TABS.filter(([k]) => k !== "admin" || S.boot.admin);
   if (bar.children.length !== tabs.length + 1) {
     bar.hidden = false;
     bar.style.setProperty("--n", tabs.length);
     bar.replaceChildren(h("span", { className: "pill", ariaHidden: "true" }), ...tabs.map(([k, l]) =>
-      h("button", { type: "button", onclick: () => go(k) }, pic(k, 30), h("span", null, l))));
+      h("button", { type: "button", onclick: () => go(k) }, pic(k, 30), h("span", null, l), k === "posts" && h("b", { className: "fresh num" }))));
   }
+  const fresh = bar.querySelector(".fresh"), news = S.boot.newPosts;
+  fresh.hidden = !news; fresh.textContent = news > 9 ? "9+" : String(news); fresh.ariaLabel = `${news} ta yangi post`;
   const n = tabs.findIndex(([k]) => k === cur);
   bar.firstChild.style.opacity = n < 0 ? 0 : 1;
   if (n >= 0) bar.style.setProperty("--i", n);
@@ -105,15 +108,15 @@ function drawCartbar() {
 
 let turn = 0, poll, lastSpot = 0;
 /** Ekran tartibi: o'ngdagi ekran o'ngdan, chapdagisi chapdan kirib keladi. */
-const spot = ([name, ...rest]) => ({ menu: 0, item: 0.3, cart: 0.6, book: 1, mine: 2, profile: 3, admin: 4 }[name] ?? 0) + rest.length * 0.1;
+const spot = ([name, ...rest]) => ({ menu: 0, item: 0.3, cart: 0.6, posts: 1, book: 2, mine: 3, profile: 4, admin: 5 }[name] ?? 0) + rest.length * 0.1;
 export async function render(keepScroll = false) {
   const mine = ++turn;
   clearInterval(poll);
   const [name, ...rest] = route();
-  const back = ["item", "cart"].includes(name) || (["admin", "profile"].includes(name) && rest.length > 0);
+  const back = ["item", "cart"].includes(name) || (["admin", "profile", "posts"].includes(name) && rest.length > 0);
   if (tg?.BackButton) back ? tg.BackButton.show() : tg.BackButton.hide();
   drawTabs(); drawCartbar();
-  const screen = { menu: () => menuScreen(keepScroll), item: itemScreen, cart: rest[0] === "pin" ? pinScreen : cartScreen, profile: profileScreen, book: bookScreen, mine: mineScreen, admin: S.boot.admin ? adminScreen : menuScreen }[name] ?? menuScreen;
+  const screen = { menu: () => menuScreen(keepScroll), item: itemScreen, cart: rest[0] === "pin" ? pinScreen : cartScreen, profile: profileScreen, posts: postsScreen, book: bookScreen, mine: mineScreen, admin: S.boot.admin ? adminScreen : menuScreen }[name] ?? menuScreen;
   const wait = keepScroll ? 0 : setTimeout(() => mine === turn && view.replaceChildren(skeleton()), 120);
   let nodes;
   try {
@@ -183,7 +186,7 @@ function reveal(root) {
 const closedNote = (c) => c.block && h("p", { className: "notice" },
   c.block === "off" ? "Hozircha buyurtma qabul qilmayapmiz. Menyuni ko'rib turishingiz mumkin." : `Hozir yopiqmiz. Buyurtmani ${c.open} dan ${c.close} gacha qabul qilamiz.`);
 
-const logo = (dark = tg?.colorScheme === "dark") => h("img", { src: dark ? "./logo-dark.png" : "./logo.png", alt: "Sezon oilaviy kafe logotipi", width: 480, height: 456 });
+export const logo = (dark = tg?.colorScheme === "dark") => h("img", { src: dark ? "./logo-dark.png" : "./logo.png", alt: "Sezon oilaviy kafe logotipi", width: 480, height: 456 });
 
 /** still: ekran shunchaki yangilanmoqda, animatsiya takrorlanmaydi. */
 function menuScreen(still) {
@@ -337,6 +340,8 @@ function cartScreen() {
 
   async function send() {
     if (f.type === "delivery" && !f.geo && f.address.trim().length < 5) { address.focus(); return toast("Manzilni yozing yoki xaritada belgilang."); }
+    // Raqamsiz buyurtma yuborilmaydi, stoldan bo'lsa ham.
+    if (f.phone.replace(/\D/g, "").length < 9) { view.querySelector('input[name="phone"]').focus(); return toast("Telefon raqamingizni yozing, buyurtma uchun u kerak."); }
     f.key ??= newKey();
     try {
       const o = await api("order", {
@@ -362,7 +367,7 @@ function cartScreen() {
     S.boot.table ? h("section", { className: "form glass" }, h("h2", { className: "wrap" }, S.boot.table), h("p", null, "Buyurtmani shu stolga olib kelamiz."),
       button("Men stolda emasman", "quiet", () => { tableToken = S.boot.table = null; f.type = "delivery"; f.key = null; render(true); }))
       : h("section", { className: "form glass" }, radios("Qanday olasiz?", "type", [["delivery", "Yetkazib berish"], ["pickup", "Olib ketish"]], f.type, (v) => { f.type = v; f.key = null; sync(); }), where, field("Qachon", due)),
-    h("section", { className: "form glass" }, phoneField(f, S.boot.table ? "Telefon raqamingiz (yozmasa ham bo'ladi)" : undefined), field("Izoh", h("textarea", { name: "comment", maxLength: 300, placeholder: S.boot.table ? "Masalan, piyozsiz" : "Qavat, domofon yoki istagingiz", value: f.comment, oninput: (e) => { f.comment = e.target.value; } }))),
+    h("section", { className: "form glass" }, phoneField(f), field("Izoh", h("textarea", { name: "comment", maxLength: 300, placeholder: S.boot.table ? "Masalan, piyozsiz" : "Qavat, domofon yoki istagingiz", value: f.comment, oninput: (e) => { f.comment = e.target.value; } }))),
     h("section", { className: "form glass" }, radios("To'lov", "pay", [["cash", "Naqd"], ["card", "Karta"]], f.pay, (v) => { f.pay = v; sync(); }), cardNote, promo, bill),
     submit,
   ];

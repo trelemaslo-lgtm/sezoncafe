@@ -2,6 +2,9 @@ import { bookingSlots, DAY, dayStart, isOpenAt, MINUTE } from "./time";
 
 const BOOK_DAYS = 14;
 const MAX_PLACES = 10;
+/** Post e'lon qilinganidan bir oy keyin layk va izohlari bilan birga o'chadi. */
+export const POST_LIFE = 30 * DAY;
+const COMMENTS_PER_WINDOW = 10;
 const REMIND_BEFORE = 2 * 60 * MINUTE;
 
 export type Role = "owner" | "admin" | "staff";
@@ -38,6 +41,10 @@ export interface Booking {
   id: number; user_id: number; user_name: string; phone: string; starts_at: number; ends_at: number; guests: number;
   comment: string; table_id: number | null; table_name: string | null; status: BookingStatus; created_at: number;
 }
+
+export interface Post { id: number; text: string; photo: string | null; item_id: number | null; created_at: number; likes: number; comments: number; liked: number }
+/** official: izohni kafe admini yozgan. */
+export interface Comment { id: number; post_id: number; user_id: number; user_name: string; text: string; created_at: number; official: number }
 
 export interface OrderState {
   k: "order"; step: "type" | "phone" | "address" | "comment" | "pay" | "confirm";
@@ -125,6 +132,16 @@ const MIGRATIONS = [
      opts TEXT NOT NULL DEFAULT '', qty INTEGER NOT NULL, PRIMARY KEY (user_id, item_id, opts));
    INSERT INTO cart_lines (user_id, item_id, qty) SELECT user_id, item_id, qty FROM cart;
    DROP TABLE cart;`,
+  // seen_post: mijoz ko'rgan eng yangi post, yangilari soni pastki panelda chiqadi.
+  `CREATE TABLE posts (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, photo TEXT,
+     item_id INTEGER REFERENCES items(id) ON DELETE SET NULL, created_at INTEGER NOT NULL);
+   CREATE INDEX posts_created ON posts(created_at);
+   CREATE TABLE post_likes (post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, PRIMARY KEY (post_id, user_id));
+   CREATE TABLE comments (id INTEGER PRIMARY KEY AUTOINCREMENT, post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
+     user_id INTEGER NOT NULL REFERENCES users(id), text TEXT NOT NULL, created_at INTEGER NOT NULL);
+   CREATE INDEX comments_post ON comments(post_id);
+   CREATE INDEX comments_user ON comments(user_id, created_at);
+   ALTER TABLE users ADD COLUMN seen_post INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 /** Buyurtma holatlari qaysi holatga o'tishi mumkin. */
@@ -512,6 +529,45 @@ export class Store {
     return { ...sum, list };
   }
 
+  // --- Postlar ---
+  private static POST = `SELECT p.*, (SELECT count(*) FROM post_likes l WHERE l.post_id = p.id) likes, (SELECT count(*) FROM comments c WHERE c.post_id = p.id) comments,
+    EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = ?) liked FROM posts p`;
+  /** Muddati o'tgan post o'chirilishini kutmasdan yashiriladi. */
+  private alive = () => this.now() - POST_LIFE;
+  post = (id: number, user = 0) => this.one<Post>(`${Store.POST} WHERE p.id = ? AND p.created_at > ?`, user, id, this.alive());
+  posts = (user: number, before: number, limit: number) =>
+    this.all<Post>(`${Store.POST} WHERE p.id < ? AND p.created_at > ? ORDER BY p.id DESC LIMIT ?`, user, before, this.alive(), limit);
+  addPost = (text: string, photo: string | null, item: number | null) =>
+    this.one<{ id: number }>("INSERT INTO posts (text, photo, item_id, created_at) VALUES (?,?,?,?) RETURNING id", text, photo, item, this.now())!.id;
+  updatePost(id: number, text: string, photo: string | null, item: number | null) {
+    this.sql.exec("UPDATE posts SET text = ?, photo = ?, item_id = ? WHERE id = ?", text, photo, item, id);
+  }
+  deletePost(id: number) { this.sql.exec("DELETE FROM posts WHERE id = ?", id); }
+  purgePosts() { this.sql.exec("DELETE FROM posts WHERE created_at <= ?", this.alive()); }
+  newPosts = (user: number) => this.one<{ n: number }>(
+    "SELECT count(*) n FROM posts WHERE created_at > ? AND id > coalesce((SELECT seen_post FROM users WHERE id = ?), 0)", this.alive(), user)!.n;
+  seePosts(user: number) { this.sql.exec("UPDATE users SET seen_post = coalesce((SELECT max(id) FROM posts), seen_post) WHERE id = ?", user); }
+  likePost(id: number, user: number, on: boolean) {
+    if (on) this.sql.exec("INSERT OR IGNORE INTO post_likes VALUES (?,?)", id, user);
+    else this.sql.exec("DELETE FROM post_likes WHERE post_id = ? AND user_id = ?", id, user);
+  }
+  comments = (post: number, before: number, limit: number) => this.all<Comment>(
+    `SELECT c.*, u.name user_name, EXISTS (SELECT 1 FROM staff s WHERE s.user_id = c.user_id AND s.role IN ('owner','admin')) official
+     FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? AND c.id < ? ORDER BY c.id DESC LIMIT ?`, post, before, limit);
+  /** Bir xil izoh ketma-ket ikki marta yozilmaydi (sust internetda qayta yuborish). false: juda ko'p yozilgan. */
+  addComment(post: number, user: number, text: string): "added" | "same" | false {
+    const last = this.one<{ text: string }>("SELECT text FROM comments WHERE post_id = ? AND user_id = ? ORDER BY id DESC LIMIT 1", post, user);
+    if (last?.text === text) return "same";
+    const n = this.one<{ n: number }>("SELECT count(*) n FROM comments WHERE user_id = ? AND created_at > ?", user, this.now() - 10 * MINUTE)!.n;
+    if (n >= COMMENTS_PER_WINDOW && !this.isAdmin(user)) return false;
+    this.sql.exec("INSERT INTO comments (post_id, user_id, text, created_at) VALUES (?,?,?,?)", post, user, text, this.now());
+    return "added";
+  }
+  /** Izohni yozgan odam yoki admin o'chira oladi. */
+  deleteComment(id: number, user: number) {
+    this.sql.exec("DELETE FROM comments WHERE id = ? AND (user_id = ? OR ?)", id, user, this.isAdmin(user) ? 1 : 0);
+  }
+
   // --- Rejali ishlar: bron eslatmasi va ommaviy xabar ---
   takeReminders(): Booking[] {
     const due = this.all<Booking>(
@@ -540,7 +596,9 @@ export class Store {
   nextJob(): number | null {
     if (this.one("SELECT 1 FROM broadcasts WHERE done = 0")) return this.now() + 1500;
     const t = this.one<{ t: number | null }>("SELECT min(starts_at) t FROM bookings WHERE status = 'confirmed' AND reminded = 0")!.t;
-    return t === null ? null : Math.max(this.now() + 1000, t - REMIND_BEFORE);
+    const p = this.one<{ t: number | null }>("SELECT min(created_at) t FROM posts")!.t;
+    const next = [t && t - REMIND_BEFORE, p && p + POST_LIFE].filter((x) => x !== null);
+    return next.length ? Math.max(this.now() + 1000, Math.min(...next)) : null;
   }
 
   // --- Hisobot ---

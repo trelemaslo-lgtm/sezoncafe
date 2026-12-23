@@ -3,9 +3,9 @@ import { bookingAdminKeyboard, BOOKING_ACTION, notifyBooking, notifyOrder, ORDER
 import { MAX_GUESTS, orderProblem } from "./customer";
 import { BOOKING_STATUS, bookingText, esc, money, orderStatus, orderText, parsePhone, receiptText } from "./format";
 import {
-  BADGES, type Booking, type BookingStatus, type Item, type ItemOption, type Part, nextBookingStatuses, nextOrderStatuses, type Order, type OrderStatus, type SettingKey, type Store,
+  BADGES, type Booking, type BookingStatus, type Comment, type Item, type ItemOption, type Part, nextBookingStatuses, nextOrderStatuses, type Order, type OrderStatus, POST_LIFE, type Post, type SettingKey, type Store,
 } from "./store";
-import { DAY, dayLabel, dayStart, fmtDate, fmtDateTime, fmtTime } from "./time";
+import { ago, DAY, dayLabel, dayStart, fmtDate, fmtDateTime, fmtTime } from "./time";
 import { notify, notifyAdmins } from "./ui";
 
 /** Foydalanuvchiga ko'rsatiladigan xato. */
@@ -56,7 +56,8 @@ const codeArg = (v: unknown) => {
 };
 const geoArg = (a: Args) => typeof a.lat === "number" && typeof a.lon === "number" && Math.abs(a.lat) <= 90 && Math.abs(a.lon) <= 180
   ? { lat: a.lat, lon: a.lon } : null;
-const HISTORY_PAGE = 20;
+const HISTORY_PAGE = 20, POST_PAGE = 10, COMMENT_PAGE = 30;
+const LAST = Number.MAX_SAFE_INTEGER;
 const optsArg = (v: unknown) => (v == null || v === "" ? "" : typeof v === "string" && /^\d{1,4}(\.\d{1,4}){0,30}$/.test(v)
   ? [...new Set(v.split(".").map(Number))].sort((a, b) => a - b).join(".") : bad("Noto'g'ri qo'shimcha"));
 const listArg = (v: unknown, max: number, what: string): Args[] =>
@@ -88,6 +89,21 @@ export function createApi(store: Store, tg: Api) {
       : { canCancel: ["new", "confirmed"].includes(b.status) && b.starts_at > store.clock() }),
   });
 
+  const postView = (p: Post, user: number) => ({
+    id: p.id, text: p.text, item: p.item_id, at: ago(p.created_at, store.clock()), likes: p.likes, liked: !!p.liked, comments: p.comments,
+    photo: p.photo ? `/postphoto/${p.id}?v=${p.photo.slice(-10)}` : null,
+    ...(store.isAdmin(user) ? { left: Math.max(1, Math.ceil((p.created_at + POST_LIFE - store.clock()) / DAY)) } : {}),
+  });
+  const commentView = (c: Comment, user: number) => ({
+    id: c.id, name: c.official ? store.settings().name : c.user_name, official: !!c.official, text: c.text, at: ago(c.created_at, store.clock()),
+    canDelete: c.user_id === user || store.isAdmin(user),
+  });
+  const livePost = (v: unknown, user: number) => store.post(int(v), user) ?? bad("Bu post endi yo'q.");
+  const thread = (id: number, user: number, before: number) => {
+    const list = store.comments(id, before, COMMENT_PAGE + 1);
+    return { more: list.length > COMMENT_PAGE, list: list.slice(0, COMMENT_PAGE).map((c) => commentView(c, user)) };
+  };
+
   type Handler = (a: Args, user: number) => unknown;
 
   const customer: Record<string, Handler> = {
@@ -105,6 +121,7 @@ export function createApi(store: Store, tg: Api) {
         cart: Object.fromEntries(store.cart(user).map((l) => [l.opts ? `${l.item_id}:${l.opts}` : l.item_id, l.qty])),
         phone: store.user(user)?.phone ?? "", name: store.user(user)?.name ?? "",
         places: store.places(user), orderCount: store.orderCount(user),
+        newPosts: store.newPosts(user),
         favorites: store.favorites(user), popular: store.popular(), addresses: store.addresses(user),
         due: store.dueSlots().map((at) => ({ at, label: fmtTime(at) })),
         admin: store.isAdmin(user), owner: role === "owner",
@@ -142,8 +159,7 @@ export function createApi(store: Store, tg: Api) {
       const type = a.type === "delivery" || a.type === "pickup" || a.type === "table" ? a.type : bad("Qanday olishingizni tanlang");
       const pay = a.pay === "cash" || a.pay === "card" ? a.pay : bad("To'lov turini tanlang");
       const table = type === "table" ? store.tableByToken(str(a.table, 64, "Stol"))?.name ?? bad("Stol topilmadi. QR kodni qayta skanerlang.") : undefined;
-      // Stolda o'tirgan mehmon raqamini yozmasa ham bo'ladi.
-      const phone = table && !a.phone ? "" : phoneArg(a.phone);
+      const phone = phoneArg(a.phone);
       const comment = str(a.comment, 300, "Izoh");
       const geo = geoArg(a);
       let address = "";
@@ -172,13 +188,30 @@ export function createApi(store: Store, tg: Api) {
       if (code && !promo) bad("Promokod endi ishlamaydi, uni olib tashlang.");
       if (promo && sum < promo.min_order) bad(`Promokod ${money(promo.min_order)} dan boshlab ishlaydi.`);
       if (store.totals(cart, type, promo).total !== a.total) throw new ApiError("Narx o'zgardi. Yangi hisobni tekshirib, qayta yuboring.", 409);
-      if (phone) store.setPhone(user, phone);
+      store.setPhone(user, phone);
       store.setState(user, null);
       const o = store.createOrder(user, { k: "order", step: "confirm", type, pay, phone, comment, address, due, table, promo: promo?.code, ...(type === "delivery" && geo ? geo : {}) }, key);
       await notifyAdmins(tg, store, orderText(o, true), orderAdminKeyboard(o));
       await notify(tg, user, receiptText(o, store.settings().name));
       return orderView(o, false);
     },
+    posts: (a, user) => {
+      const list = store.posts(user, a.before == null ? LAST : int(a.before), POST_PAGE + 1);
+      if (a.before == null) store.seePosts(user);
+      return { more: list.length > POST_PAGE, list: list.slice(0, POST_PAGE).map((p) => postView(p, user)) };
+    },
+    post: (a, user) => { const p = livePost(a.id, user); return { ...postView(p, user), thread: thread(p.id, user, LAST) }; },
+    comments: (a, user) => thread(livePost(a.id, user).id, user, int(a.before)),
+    likePost: (a, user) => { const { id } = livePost(a.id, user); store.likePost(id, user, a.on === true); return store.post(id, user)!.likes; },
+    comment: async (a, user) => {
+      const p = livePost(a.id, user), text = str(a.text, 500, "Izoh", 1);
+      const r = store.addComment(p.id, user, text);
+      if (!r) throw new ApiError("Juda ko'p izoh yozdingiz. Birozdan keyin davom eting.", 429);
+      if (r === "added" && !store.isAdmin(user))
+        await notifyAdmins(tg, store, `💬 <b>${esc(store.user(user)!.name)}</b> postga izoh yozdi:\n${esc(text)}${p.text ? `\n\n<i>Post: ${esc(p.text.slice(0, 80))}</i>` : ""}`);
+      return thread(p.id, user, LAST);
+    },
+    deleteComment: (a, user) => store.deleteComment(int(a.id), user),
     slots: () => store.bookDays().map((d) => ({ label: dayLabel(d.day, store.clock()), slots: d.slots.map((at) => {
       const hour = (at - d.day) / 3600_000; // yarim tundan keyingi vaqt 24 dan katta, ya'ni kechqurunga kiradi
       return { at, label: fmtTime(at), part: hour < 12 ? "am" : hour < 17 ? "day" : "eve" };
@@ -291,6 +324,19 @@ export function createApi(store: Store, tg: Api) {
     },
     "a.toggleItem": (a) => store.toggleItem(int(a.id)),
     "a.deleteItem": (a) => store.deleteItem(int(a.id)),
+    /** photo: berilmasa eskisi qoladi, null bo'lsa olib tashlanadi, matn bo'lsa yangi rasm (uploadPost javobi). */
+    "a.savePost": (a, user) => {
+      const old = a.id == null ? null : livePost(a.id, user);
+      const text = str(a.text, 1000, "Post matni");
+      const photo = a.photo === undefined ? old?.photo ?? null : a.photo === null ? null
+        : typeof a.photo === "string" && /^[\w-]{8,250}$/.test(a.photo) ? a.photo : bad("Rasm noto'g'ri");
+      if (!text && !photo) bad("Matn yozing yoki rasm qo'shing");
+      const item = a.item == null ? null : store.item(int(a.item))?.id ?? bad("Taom topilmadi");
+      if (!old) return store.addPost(text, photo, item);
+      store.updatePost(old.id, text, photo, item);
+      return old.id;
+    },
+    "a.deletePost": (a) => store.deletePost(int(a.id)),
     "a.tables": () => store.tables(),
     "a.addTable": (a) => store.addTable(str(a.name, 60, "Nom", 1), int(a.seats, 1, 999)),
     "a.deleteTable": (a) => { if (!store.deleteTable(int(a.id))) bad("Bu stolda kelgusi bron bor, avval uni yoping."); },
@@ -360,10 +406,12 @@ export function createApi(store: Store, tg: Api) {
       if (!h) throw new ApiError("Ruxsat yo'q", 403);
       return h(args, user.id);
     },
-    /** path: "photo/<taom>" yoki "qr/<stol>". */
-    async upload(user: number, path: string, bytes: Uint8Array): Promise<void> {
+    /** path: "photo/<taom>", "postphoto/new" yoki "qr/<stol>". */
+    async upload(user: number, path: string, bytes: Uint8Array): Promise<string | void> {
       if (!store.isAdmin(user)) throw new ApiError("Ruxsat yo'q", 403);
       const [kind, id] = path.split("/");
+      // Post rasmi avval yuklanadi, keyin post bir marta to'liq saqlanadi: mijoz uni rasmsiz ko'rib qolmaydi.
+      if (kind === "postphoto") return (await this.keepPhoto(user, bytes)) ?? bad("Rasm yuklanmadi, qayta urinib ko'ring.");
       return kind === "qr" ? this.sendQr(user, Number(id), bytes) : this.uploadPhoto(user, Number(id), bytes);
     },
     /** Chop etish uchun QR kartani adminning chatiga fayl qilib yuboradi (ilovadan fayl yuklab olish hamma telefonda ham ishlamaydi). */
@@ -371,14 +419,17 @@ export function createApi(store: Store, tg: Api) {
       const t = store.table(tableId) ?? bad("Stol topilmadi");
       await tg.sendDocument(user, new InputFile(bytes, `stol-qr-${t.id}.png`), { caption: `${t.name}: chop etib, stolga qo'ying.` });
     },
-    /** Rasm Telegram'da saqlanadi: adminga ovozsiz yuborib file_id olinadi, xabar darhol o'chiriladi. */
     async uploadPhoto(user: number, itemId: number, bytes: Uint8Array): Promise<void> {
       if (!store.isAdmin(user)) throw new ApiError("Ruxsat yo'q", 403);
       if (!store.item(itemId)) bad("Taom topilmadi");
-      const m = await tg.sendPhoto(user, new InputFile(bytes, "photo.jpg"), { disable_notification: true });
-      const id = m.photo?.at(-1)?.file_id;
+      const id = await this.keepPhoto(user, bytes);
       if (id) store.updateItem(itemId, "photo", id);
+    },
+    /** Rasm Telegram'da saqlanadi: adminga ovozsiz yuborib file_id olinadi, xabar darhol o'chiriladi. */
+    async keepPhoto(user: number, bytes: Uint8Array): Promise<string | undefined> {
+      const m = await tg.sendPhoto(user, new InputFile(bytes, "photo.jpg"), { disable_notification: true });
       await tg.deleteMessage(user, m.message_id).catch(() => {});
+      return m.photo?.at(-1)?.file_id;
     },
   };
 }

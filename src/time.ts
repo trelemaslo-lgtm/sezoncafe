@@ -20,6 +20,12 @@ export const fmtDate = (ts: number) => {
   return `${two(d.getUTCDate())}.${two(d.getUTCMonth() + 1)}`;
 };
 
+/** Post va izoh vaqti: "5 daqiqa oldin", bir haftadan keyin sana. */
+export function ago(ts: number, now: number): string {
+  const m = Math.floor((now - ts) / MINUTE);
+  return m < 1 ? "hozirgina" : m < 60 ? `${m} daqiqa oldin` : m < 24 * 60 ? `${Math.floor(m / 60)} soat oldin` : m < 7 * 24 * 60 ? `${Math.floor(m / 1440)} kun oldin` : fmtDate(ts);
+}
+
 export const fmtDateTime = (ts: number) => `${fmtDate(ts)} ${fmtTime(ts)}`;
 
 const WEEKDAYS = ["yakshanba", "dushanba", "seshanba", "chorshanba", "payshanba", "juma", "shanba"];

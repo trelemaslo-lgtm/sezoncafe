@@ -109,8 +109,9 @@ export function seedOwner(store: Store, ownerId: string | undefined) {
   store.claimOwner(id);
 }
 
-/** Bron eslatmalari va ommaviy xabarning navbatdagi bo'lagi. */
+/** Eskirgan postlarni o'chirish, bron eslatmalari va ommaviy xabarning navbatdagi bo'lagi. */
 export async function runJobs(api: Api, store: Store) {
+  store.purgePosts();
   for (const b of store.takeReminders()) await notify(api, b.user_id, `⏰ Eslatma: bugun broningiz bor.\n\n${bookingText(b, false)}`);
   const part = store.takeBroadcast(20);
   if (!part) return;
@@ -178,9 +179,9 @@ export class Cafe extends DurableObject<Env> {
     }
   }
 
-  /** Taom rasmini Telegram'dan oladi. Manzilda token bor, shuning uchun mijozga faqat baytlar beriladi. */
-  async photo(itemId: number): Promise<ArrayBuffer | null> {
-    const id = this.store.item(itemId)?.photo;
+  /** Taom yoki post rasmini Telegram'dan oladi. Manzilda token bor, shuning uchun mijozga faqat baytlar beriladi. */
+  async photo(kind: string, of: number): Promise<ArrayBuffer | null> {
+    const id = (kind === "postphoto" ? this.store.post(of) : this.store.item(of))?.photo;
     if (!id) return null;
     const f = await (await this.ready()).api.getFile(id);
     const r = await fetch(`https://api.telegram.org/file/bot${this.token}/${f.file_path}`);
