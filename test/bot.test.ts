@@ -18,6 +18,7 @@ type Call = { method: string; chat_id?: number; text?: string; caption?: string;
 /** Telegram o'rniga chaqiruvlarni yozib boradigan bot. */
 class Sim {
   calls: Call[] = [];
+  names: Record<number, string> = {}; // getChat javobidagi username
   now = NOON;
   store: Store;
   bot: ReturnType<typeof createBot>;
@@ -27,6 +28,7 @@ class Sim {
     this.bot = createBot("1:test", "s3cret", "https://x/app/", this.store, { id: 9, is_bot: true, first_name: "Bot", username: "testbot" } as any);
     this.bot.api.config.use((async (_p: any, method: string, payload: any) => {
       this.calls.push({ method, ...payload });
+      if (method === "getChat") return { ok: true, result: { id: payload.chat_id, type: "private", username: this.names[payload.chat_id] } };
       return { ok: true, result: { message_id: this.n++, date: 0, chat: { id: payload.chat_id, type: "private" } } };
     }) as any);
   }
@@ -302,7 +304,7 @@ describe("mini app", () => {
   it("faqat Telegram imzolagan va yangi initData o'tadi", async () => {
     const p = new URLSearchParams({ auth_date: String(NOON / 1000), user: JSON.stringify({ id: 5, first_name: "Ann" }), signature: "x" });
     p.set("hash", await signInitData(p, "1:test"));
-    expect(await verifyInitData(p.toString(), "1:test", NOON)).toEqual({ id: 5, name: "Ann" });
+    expect(await verifyInitData(p.toString(), "1:test", NOON)).toEqual({ id: 5, name: "Ann", username: null });
     expect(await verifyInitData(p.toString(), "2:other", NOON)).toBeNull();
     expect(await verifyInitData(p.toString(), "1:test", NOON + 25 * 3600_000)).toBeNull();
     p.set("user", JSON.stringify({ id: 1, first_name: "Ann" }));
@@ -314,6 +316,48 @@ describe("mini app", () => {
     for (const m of ["a.orders", "a.saveSettings", "constructor", "toString"]) expect(await err(api(s).call(user(ANN), m, {}))).toContain("Ruxsat");
     for (const m of ["a.invite", "a.broadcast", "a.removeAdmin"]) expect(await err(api(s).call(user(BOB), m, {}))).toContain("Ruxsat");
     expect(await api(s).call(user(BOB), "a.orders", {})).toEqual([]);
+  }));
+  it("username orqali adminlik: tanish odamga darhol, yangisiga botga kirganda", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    const add = (username: string, by = OWNER) => a.call(user(by), "a.addAdmin", { username }) as Promise<any>;
+    await a.call({ ...user(ANN), username: "Ann_Uz" }, "boot", {});
+    s.names[ANN] = "Ann_Uz";
+    expect(await err(add("ann_uz", ANN))).toContain("Ruxsat");
+    for (const x of ["@a", "salom dunyo", "@testbot", "https://evil.com/ann_uz"]) expect(await err(add(x))).toContain("noto'g'ri");
+    s.calls = [];
+    expect(await add("https://t.me/ANN_uz")).toMatchObject({ status: "added", name: "U2" });
+    expect(s.store.isAdmin(ANN)).toBe(true);
+    expect(s.to(ANN)).toContain("adminsiz");
+    expect(await add("@ann_uz")).toMatchObject({ status: "already" });
+    expect(await err(add("@bobur_1", ANN))).toContain("Ruxsat"); // admin boshqa admin qo'sha olmaydi
+    // Botga hali kirmagan odam kutadi va kirishi bilan admin bo'ladi.
+    expect(await add("@Bobur_1")).toMatchObject({ status: "waiting" });
+    expect(await a.call(user(OWNER), "a.admins", {})).toMatchObject({ waiting: [{ username: "bobur_1" }] });
+    await a.call({ ...user(4), username: "boshqa" }, "boot", {});
+    expect(s.store.isAdmin(4)).toBe(false);
+    s.calls = [];
+    expect(await a.call({ ...user(BOB), username: "Bobur_1" }, "boot", {})).toMatchObject({ admin: true, owner: false });
+    expect(s.to(OWNER)).toContain("admin bo'ldi");
+    expect(s.store.grants()).toEqual([]);
+    // Olib tashlangan admin qayta kirganda o'zidan o'zi admin bo'lib qolmaydi.
+    s.store.removeStaff(BOB);
+    await a.call({ ...user(BOB), username: "Bobur_1" }, "boot", {});
+    expect(s.store.isAdmin(BOB)).toBe(false);
+    // Username egasi almashgan: eski egasi admin bo'lmaydi.
+    s.names[BOB] = "yangi_nom";
+    expect(await add("bobur_1")).toMatchObject({ status: "waiting" });
+    expect(s.store.isAdmin(BOB)).toBe(false);
+    await a.call(user(OWNER), "a.dropGrant", { username: "bobur_1" });
+    await a.call({ ...user(5), username: "bobur_1" }, "boot", {});
+    expect(s.store.isAdmin(5)).toBe(false);
+    await add("kechikkan"); s.now += 8 * 86400_000;
+    await a.call({ ...user(6), username: "kechikkan" }, "boot", {});
+    expect(s.store.isAdmin(6)).toBe(false);
+    // Bot chatidan ham qo'shiladi.
+    await s.tap(OWNER, "a:auser"); await s.send(OWNER, "@chatdan_1");
+    expect(s.to(OWNER)).toContain("hali tanimaydi");
+    expect(s.store.grants()).toMatchObject([{ username: "chatdan_1" }]);
   }));
   it("buyurtma: takroriy so'rov bitta yozuv, narx farqi va stop-list rad etiladi", () => withSim(async (s) => {
     await seeded(s);

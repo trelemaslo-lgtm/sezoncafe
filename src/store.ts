@@ -5,6 +5,8 @@ const MAX_PLACES = 10;
 /** Post e'lon qilinganidan bir oy keyin layk va izohlari bilan birga o'chadi. */
 export const POST_LIFE = 30 * DAY;
 const COMMENTS_PER_WINDOW = 10;
+/** Username boshqa odamga o'tib ketishi mumkin, shuning uchun kutilayotgan adminlik muddatli. */
+const GRANT_LIFE = 7 * DAY;
 const REMIND_BEFORE = 2 * 60 * MINUTE;
 
 export type Role = "owner" | "admin" | "staff";
@@ -142,6 +144,10 @@ const MIGRATIONS = [
    CREATE INDEX comments_post ON comments(post_id);
    CREATE INDEX comments_user ON comments(user_id, created_at);
    ALTER TABLE users ADD COLUMN seen_post INTEGER NOT NULL DEFAULT 0;`,
+  // username kichik harfda, @ belgisiz. grants: botga hali kirmagan odamga berilgan adminlik.
+  `ALTER TABLE users ADD COLUMN username TEXT;
+   CREATE UNIQUE INDEX users_username ON users(username);
+   CREATE TABLE grants (username TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);`,
 ];
 
 /** Buyurtma holatlari qaysi holatga o'tishi mumkin. */
@@ -193,11 +199,20 @@ export class Store {
   }
 
   // --- Foydalanuvchi va holat ---
-  touchUser(id: number, name: string) {
+  /** username: undefined bo'lsa noma'lum (eskisi qoladi), null bo'lsa odamda username yo'q. */
+  touchUser(id: number, name: string, username?: string | null) {
     this.sql.exec(
       "INSERT INTO users (id, name, created_at) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET name = excluded.name WHERE named = 0 AND name <> excluded.name",
       id, name, this.now());
+    if (username !== undefined) this.setUsername(id, username);
   }
+  private setUsername(id: number, username: string | null) {
+    const u = username?.toLowerCase() ?? null;
+    if (this.one<{ username: string | null }>("SELECT username FROM users WHERE id = ?", id)?.username === u) return;
+    this.sql.exec("UPDATE users SET username = NULL WHERE username = ?", u); // username oldin boshqa odamniki bo'lgan
+    this.sql.exec("UPDATE users SET username = ? WHERE id = ?", u, id);
+  }
+  userByUsername = (username: string) => this.one<User>("SELECT id, name, phone FROM users WHERE username = ?", username);
   user = (id: number) => this.one<User>("SELECT id, name, phone FROM users WHERE id = ?", id);
   setPhone(id: number, phone: string) { this.sql.exec("UPDATE users SET phone = ? WHERE id = ?", phone, id); }
   setProfile(id: number, name: string, phone: string) {
@@ -242,11 +257,26 @@ export class Store {
   role = (id: number) => this.one<{ role: Role }>("SELECT role FROM staff WHERE user_id = ?", id)?.role;
   isAdmin(id: number) { const r = this.role(id); return r === "owner" || r === "admin"; }
   hasOwner = () => !!this.one("SELECT 1 FROM staff WHERE role = 'owner'");
-  admins = () => this.all<{ id: number; name: string; role: Role }>(
-    "SELECT u.id, u.name, s.role FROM staff s JOIN users u ON u.id = s.user_id WHERE s.role IN ('owner','admin') ORDER BY s.role DESC, u.name");
+  admins = () => this.all<{ id: number; name: string; username: string | null; role: Role }>(
+    "SELECT u.id, u.name, u.username, s.role FROM staff s JOIN users u ON u.id = s.user_id WHERE s.role IN ('owner','admin') ORDER BY s.role DESC, u.name");
   claimOwner(id: number): boolean {
     if (this.hasOwner()) return false;
     this.sql.exec("INSERT INTO staff VALUES (?, 'owner') ON CONFLICT(user_id) DO UPDATE SET role = 'owner'", id);
+    return true;
+  }
+  makeAdmin(id: number) { this.sql.exec("INSERT INTO staff VALUES (?, 'admin') ON CONFLICT(user_id) DO UPDATE SET role = 'admin' WHERE role <> 'owner'", id); }
+  addGrant(username: string) {
+    this.sql.exec("INSERT INTO grants VALUES (?,?) ON CONFLICT DO UPDATE SET expires_at = excluded.expires_at", username, this.now() + GRANT_LIFE);
+  }
+  dropGrant(username: string) { this.sql.exec("DELETE FROM grants WHERE username = ?", username); }
+  grants = () => this.all<{ username: string; expires_at: number }>("SELECT * FROM grants WHERE expires_at > ? ORDER BY username", this.now());
+  /** Shu odamning username'iga adminlik berib qo'yilgan bo'lsa, uni admin qiladi. */
+  useGrant(id: number): boolean {
+    const g = this.one<{ username: string; expires_at: number }>("SELECT g.* FROM grants g JOIN users u ON u.username = g.username WHERE u.id = ?", id);
+    if (!g) return false;
+    this.dropGrant(g.username);
+    if (g.expires_at <= this.now() || this.isAdmin(id)) return false;
+    this.makeAdmin(id);
     return true;
   }
   createInvite(role: "admin" | "staff"): string {

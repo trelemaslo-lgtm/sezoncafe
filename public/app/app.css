@@ -441,3 +441,4 @@ fieldset { margin-inline: 0; padding: 0; border: 0; min-width: 0; }
 .nudge.next { inset: 72px -8px auto auto; }
 .held { scroll-snap-type: none; cursor: grabbing; user-select: none; }
 @media (hover: hover) and (pointer: fine) { .nudge:not([hidden]) { display: grid; } .strip { cursor: grab; } }
+.section h2 + .small { margin: calc(var(--space-xs) * -1) 0 var(--space-sm); }

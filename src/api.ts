@@ -1,5 +1,5 @@
 import { type Api, InputFile } from "grammy";
-import { bookingAdminKeyboard, BOOKING_ACTION, notifyBooking, notifyOrder, ORDER_ACTION, orderAdminKeyboard, parseSetting, SETTINGS } from "./admin";
+import { addAdmin, bookingAdminKeyboard, BOOKING_ACTION, meet, notifyBooking, notifyOrder, ORDER_ACTION, orderAdminKeyboard, parseSetting, parseUsername, SETTINGS } from "./admin";
 import { MAX_GUESTS, orderProblem } from "./customer";
 import { BOOKING_STATUS, bookingText, esc, money, orderStatus, orderText, parsePhone, receiptText } from "./format";
 import {
@@ -26,7 +26,7 @@ export async function signInitData(params: URLSearchParams, token: string): Prom
 }
 
 /** Telegram imzolagan initData'ni tekshiradi. Imzo noto'g'ri yoki eskirgan bo'lsa null. */
-export async function verifyInitData(raw: string, token: string, now: number): Promise<{ id: number; name: string } | null> {
+export async function verifyInitData(raw: string, token: string, now: number): Promise<{ id: number; name: string; username: string | null } | null> {
   const p = new URLSearchParams(raw);
   const hash = p.get("hash");
   if (!hash || (await signInitData(p, token)) !== hash) return null;
@@ -35,7 +35,7 @@ export async function verifyInitData(raw: string, token: string, now: number): P
   try {
     const u = JSON.parse(p.get("user") ?? "");
     if (!Number.isSafeInteger(u.id)) return null;
-    return { id: u.id, name: [u.first_name, u.last_name].filter(Boolean).join(" ").slice(0, 60) || "Mijoz" };
+    return { id: u.id, name: [u.first_name, u.last_name].filter(Boolean).join(" ").slice(0, 60) || "Mijoz", username: typeof u.username === "string" ? u.username : null };
   } catch {
     return null;
   }
@@ -388,17 +388,19 @@ export function createApi(store: Store, tg: Api) {
       return { ...r, list: r.list.map((x) => ({ ...x, at: fmtDateTime(x.created_at) })) };
     },
     "a.broadcasts": () => ({ customers: store.customerCount(), list: store.broadcasts().map((b) => ({ ...b, at: fmtDateTime(b.created_at) })) }),
-    "a.admins": () => store.admins(),
+    "a.admins": () => ({ list: store.admins(), waiting: store.grants().map((g) => ({ username: g.username, until: fmtDateTime(g.expires_at) })) }),
   };
   const owner: Record<string, Handler> = {
     "a.broadcast": (a) => { if (!store.addBroadcast(str(a.text, 2000, "Xabar", 3))) bad("Oldingi xabar hali yuborilmoqda, tugashini kuting."); },
+    "a.addAdmin": (a) => addAdmin(tg, store, parseUsername(str(a.username, 64, "Username", 1)) ?? bad("Username noto'g'ri. Namuna: @ali_valiyev")),
+    "a.dropGrant": (a) => store.dropGrant(str(a.username, 32, "Username", 1)),
     "a.invite": () => store.createInvite("admin"),
     "a.removeAdmin": (a) => store.removeStaff(int(a.id)),
   };
 
   return {
-    async call(user: { id: number; name: string }, method: string, args: Args): Promise<unknown> {
-      store.touchUser(user.id, user.name);
+    async call(user: { id: number; name: string; username?: string | null }, method: string, args: Args): Promise<unknown> {
+      await meet(tg, store, user);
       const own = <T extends object>(o: T, k: string) => (Object.hasOwn(o, k) ? (o as Record<string, Handler>)[k] : undefined);
       let h = own(customer, method);
       if (!h && store.isAdmin(user.id)) h = own(admin, method);

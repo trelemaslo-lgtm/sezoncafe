@@ -60,6 +60,45 @@ export async function notifyBooking(api: Api, store: Store, b: Booking) {
     await notify(api, b.user_id, `Bron №${b.id} (${fmtDateTime(b.starts_at)}): <b>${BOOKING_STATUS[b.status]}</b>${contactLine(store)}`);
 }
 
+const welcomeAdmin = (api: Api, store: Store, id: number) =>
+  api.sendMessage(id, "✅ Siz endi adminsiz. «🛠 Admin» tugmasini bosing yoki ilovadagi «Admin» bo'limini oching.", { reply_markup: mainKeyboard(store, id) }).catch((e) => console.error("welcome failed", id, String(e)));
+
+/** Bot yoki ilovaga kirgan har bir odam: ism va username yangilanadi, username'iga berilgan adminlik ishga tushadi. */
+export async function meet(api: Api, store: Store, u: { id: number; name: string; username?: string | null }) {
+  store.touchUser(u.id, u.name, u.username);
+  if (!store.useGrant(u.id)) return;
+  await welcomeAdmin(api, store, u.id);
+  for (const a of store.admins()) if (a.role === "owner") await notify(api, a.id, `✅ ${esc(u.name)} (@${esc(u.username ?? "")}) botga kirdi va admin bo'ldi.`);
+}
+
+/** "@ali", "ali" yoki "https://t.me/ali" -> "ali"; username bo'lmasa null. */
+export function parseUsername(s: string): string | null {
+  const m = /^(?:(?:https?:\/\/)?t\.me\/|@)?([a-z]\w{3,31})\/?$/i.exec(s.trim());
+  return m && !/bot$/i.test(m[1]!) ? m[1]!.toLowerCase() : null;
+}
+
+/**
+ * Username egasini admin qiladi. Bot username bo'yicha faqat o'ziga yozgan odamni taniydi (Telegram qoidasi),
+ * qolganlar botga birinchi kirganda admin bo'ladi (waiting).
+ */
+export async function addAdmin(api: Api, store: Store, username: string): Promise<{ status: "added" | "already" | "waiting"; name: string }> {
+  const u = store.userByUsername(username);
+  if (u) {
+    // Username shu orada boshqa odamga o'tgan bo'lishi mumkin, Telegram'dan hozirgisi so'raladi.
+    const chat = await api.getChat(u.id).catch(() => null);
+    if (chat?.username?.toLowerCase() === username) {
+      if (store.isAdmin(u.id)) return { status: "already", name: u.name };
+      store.makeAdmin(u.id);
+      store.dropGrant(username);
+      await welcomeAdmin(api, store, u.id);
+      return { status: "added", name: u.name };
+    }
+    if (chat) store.touchUser(u.id, u.name, chat.username ?? null);
+  }
+  store.addGrant(username);
+  return { status: "waiting", name: `@${username}` };
+}
+
 export function adminHandlers(bot: Bot<Ctx>, store: Store) {
   const api = bot.api;
   // Barcha "a:" tugmalari faqat adminlar uchun.
@@ -271,12 +310,15 @@ export function adminHandlers(bot: Bot<Ctx>, store: Store) {
     const list = store.admins();
     if (owner) {
       for (const a of list) if (a.role !== "owner") kb.text(`🗑 ${a.name}`, `a:adel:${a.id}`).row();
-      kb.text("➕ Admin taklif qilish", "a:ainv").row();
+      for (const g of store.grants()) kb.text(`🗑 @${g.username} (kutilmoqda)`, `a:agr:${g.username}`).row();
+      kb.text("➕ Username orqali qo'shish", "a:auser").row().text("🔗 Taklif havolasi", "a:ainv").row();
     }
-    return show(ctx, `👥 <b>Adminlar</b>\n\n${list.map((a) => `${a.role === "owner" ? "👑" : "•"} ${esc(a.name)}`).join("\n")}`, kb.text("⬅️ Admin", "a:home"));
+    return show(ctx, `👥 <b>Adminlar</b>\n\n${list.map((a) => `${a.role === "owner" ? "👑" : "•"} ${esc(a.name)}${a.username ? ` (@${esc(a.username)})` : ""}`).join("\n")}`, kb.text("⬅️ Admin", "a:home"));
   };
   const owner = admin.filter((ctx) => store.role(ctx.from!.id) === "owner");
   admin.callbackQuery("a:admins", adminsView);
+  owner.callbackQuery("a:auser", (ctx) => ask(ctx, { field: "adminadd" }, "Yangi adminning username'ini yozing, masalan @ali_valiyev:"));
+  owner.callbackQuery(/^a:agr:(\w+)$/, (ctx) => { store.dropGrant(ctx.match[1]!); return adminsView(ctx); });
   owner.callbackQuery("a:ainv", async (ctx) => {
     await ctx.reply(`Bu havolani yangi adminga yuboring. U 24 soat ichida bir marta ishlaydi:\nhttps://t.me/${ctx.me.username}?start=inv_${store.createInvite("admin")}`);
   });
@@ -346,6 +388,16 @@ export function adminHandlers(bot: Bot<Ctx>, store: Store) {
         if (!photo && text !== "-") return bad("Rasm yuboring (fayl emas, rasm sifatida):");
         store.updateItem(id, "photo", photo ?? null);
         break;
+      }
+      case "adminadd": {
+        if (store.role(user) !== "owner") break;
+        const u = parseUsername(text);
+        if (!u) return bad("Username noto'g'ri, qaytadan yozing, masalan @ali_valiyev:");
+        const r = await addAdmin(api, store, u);
+        done();
+        await ctx.reply(r.status === "waiting" ? `Bot @${u} ni hali tanimaydi. U @${ctx.me.username} botini ochishi bilan admin bo'ladi, 7 kun ichida.`
+          : r.status === "already" ? `${r.name} allaqachon admin.` : `✅ ${r.name} endi admin.`);
+        return adminsView(ctx);
       }
       case "tableadd": {
         const m = /^(.{1,60}?)\s*,\s*(\d{1,3})$/.exec(name);

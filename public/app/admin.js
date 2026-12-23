@@ -462,12 +462,24 @@ async function news() {
 }
 
 async function admins(owner) {
-  const list = await api("a.admins");
+  const { list, waiting } = await api("a.admins");
+  const user = h("input", { type: "text", name: "username", maxLength: 64, autocapitalize: "none", autocomplete: "off", spellcheck: false, placeholder: "@ali_valiyev" });
   const link = h("p", { className: "notice small wrap", hidden: true });
   return [
-    h("ul", { className: "list glass" }, list.map((a) => h("li", { className: "dish" }, h("span", { className: "wrap" }, a.name, a.role === "owner" && h("span", { className: "muted" }, " (egasi)")),
+    owner && h("section", { className: "form glass" }, field("Yangi adminning Telegram username'i", user), button("Admin qilish", "primary block", async () => {
+      if (!user.value.trim()) return user.focus();
+      const r = await api("a.addAdmin", { username: user.value });
+      document.activeElement?.blur();
+      await render(true);
+      toast(r.status === "added" ? `${r.name} endi admin.` : r.status === "already" ? `${r.name} allaqachon admin.` : `${r.name} botni ochishi bilan admin bo'ladi.`);
+    })),
+    h("ul", { className: "list glass" }, list.map((a) => h("li", { className: "dish" }, h("div", { className: "info" }, h("p", { className: "wrap" }, a.name), h("p", { className: "small muted wrap" }, [a.username && `@${a.username}`, a.role === "owner" && "egasi"].filter(Boolean).join(", "))),
       owner && a.role !== "owner" && button("Olib tashlash", "danger", async () => { if (await ask(`${a.name} adminlikdan olinsinmi?`)) await act("a.removeAdmin", { id: a.id }); })))),
-    owner && button("Admin taklif qilish", "primary block", async () => {
+    owner && waiting.length > 0 && h("section", { className: "section" }, h("h2", null, "Kutilmoqda"),
+      h("p", { className: "small muted" }, "Ular @sezonkafebot ni ochishi bilan admin bo'ladi."),
+      h("ul", { className: "list glass" }, waiting.map((g) => h("li", { className: "dish" }, h("div", { className: "info" }, h("p", { className: "wrap" }, `@${g.username}`), h("p", { className: "small muted" }, `Muddati ${g.until} gacha`)),
+        button("Bekor qilish", "danger", () => act("a.dropGrant", { username: g.username })))))),
+    owner && button("Username'i yo'q odamga havola yuborish", "quiet block", async () => {
       const url = `https://t.me/sezonkafebot?start=inv_${await api("a.invite")}`;
       link.textContent = `Havola 24 soat ichida bir marta ishlaydi: ${url}`; link.hidden = false;
       tg?.openTelegramLink?.(`https://t.me/share/url?url=${encodeURIComponent(url)}`);

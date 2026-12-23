@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { type Api, Bot, GrammyError, InlineKeyboard } from "grammy";
 import type { Update } from "grammy/types";
-import { adminHandlers } from "./admin";
+import { adminHandlers, meet } from "./admin";
 import { ApiError, createApi, verifyInitData } from "./api";
 import { customerHandlers } from "./customer";
 import { bookingText, esc, parsePhone } from "./format";
@@ -33,7 +33,7 @@ export function createBot(token: string, setupCode: string, appUrl: string, stor
 
   root.use(async (ctx, next) => {
     if (!ctx.from || ctx.chat?.type !== "private") return;
-    store.touchUser(ctx.from.id, [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ").slice(0, 60) || "Mijoz");
+    await meet(ctx.api, store, { id: ctx.from.id, name: [ctx.from.first_name, ctx.from.last_name].filter(Boolean).join(" ").slice(0, 60) || "Mijoz", username: ctx.from.username ?? null });
     try {
       await next();
     } catch (e) {
