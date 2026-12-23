@@ -22,7 +22,7 @@ export function mapBox(cls, view, setup, options = {}) {
       if (!box.clientWidth) return;
       map = L.map(box, { zoomControl: false, zoomAnimation: !matchMedia("(prefers-reduced-motion: reduce)").matches, ...options }).setView(at(view.center), view.zoom);
       map.attributionControl.setPrefix(false);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>' }).addTo(map);
+      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>' }).addTo(map);
       setup?.(map, L);
     });
     ro.observe(box);
