@@ -1,5 +1,5 @@
 import { adminScreen } from "./admin.js";
-import { api, ask, billLines, button, empty, field, h, icon, inTelegram, money, radios, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
+import { api, ask, billLines, button, calm, celebrate, empty, field, fly, h, icon, inTelegram, money, pic, pop, radios, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view");
@@ -27,6 +27,7 @@ const isFav = (id) => S.boot.favorites.includes(id);
 function heart(i) {
   const b = h("button", { type: "button", className: "iconbtn", "aria-pressed": String(isFav(i.id)), ariaLabel: `${i.name}: sevimlilarga`, onclick: () => {
     const on = !isFav(i.id);
+    if (on) pop(b, 0.4);
     S.boot.favorites = on ? [...S.boot.favorites, i.id] : S.boot.favorites.filter((x) => x !== i.id);
     b.setAttribute("aria-pressed", String(on));
     tg?.HapticFeedback?.selectionChanged?.();
@@ -38,10 +39,11 @@ function heart(i) {
 export const isOwner = () => S.boot.owner;
 
 const saves = {};
-function setQty(id, qty) {
+function setQty(id, qty, from) {
   S.cart[id] = qty;
   S.form.key = null;
   drawCartbar();
+  if (from) fly(from, item(id)?.photo);
   tg?.HapticFeedback?.selectionChanged?.();
   clearTimeout(saves[id]);
   // Bot chatidagi savat bilan bir xil turishi uchun; buyurtmada savat baribir to'liq yuboriladi.
@@ -54,28 +56,44 @@ const route = () => (location.hash.startsWith("#/") ? location.hash.slice(2) : "
 const TABS = [["menu", "Menyu"], ["book", "Bron"], ["mine", "Buyurtmalar"], ["admin", "Admin"]];
 
 function drawTabs() {
-  const cur = route()[0];
-  $("tabs").hidden = false;
-  $("tabs").replaceChildren(...TABS.filter(([k]) => k !== "admin" || S.boot.admin).map(([k, l]) =>
-    h("button", { type: "button", "aria-current": k === cur ? "page" : null, onclick: () => go(k) }, icon(k), l)));
+  const bar = $("tabs"), cur = route()[0];
+  const tabs = TABS.filter(([k]) => k !== "admin" || S.boot.admin);
+  if (bar.children.length !== tabs.length + 1) {
+    bar.hidden = false;
+    bar.style.setProperty("--n", tabs.length);
+    bar.replaceChildren(h("span", { className: "pill", ariaHidden: "true" }), ...tabs.map(([k, l]) =>
+      h("button", { type: "button", onclick: () => go(k) }, pic(k, 30), h("span", null, l))));
+  }
+  const n = tabs.findIndex(([k]) => k === cur);
+  bar.firstChild.style.opacity = n < 0 ? 0 : 1;
+  if (n >= 0) bar.style.setProperty("--i", n);
+  tabs.forEach(([k], i) => {
+    const b = bar.children[i + 1];
+    if (k === cur && b.getAttribute("aria-current") !== "page") pop(b.firstChild, 0.6);
+    k === cur ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
+  });
 }
 function drawCartbar() {
   const lines = cartLines();
   const bar = $("cartbar");
+  const was = bar.hidden;
   bar.hidden = !lines.length || !["menu", "item"].includes(route()[0]);
   if (!bar.hidden) {
     const n = lines.reduce((a, l) => a + l.qty, 0);
     bar.replaceChildren(h("button", { type: "button", className: "btn primary", onclick: () => go("cart") },
-      h("span", null, `Savat, ${n} ta`), h("span", { className: "price" }, money(lines.reduce((a, l) => a + l.price * l.qty, 0)))));
+      h("span", { className: "row mid" }, pic("cart", 34), `Savat, ${n} ta`), h("span", { className: "price" }, money(lines.reduce((a, l) => a + l.price * l.qty, 0)))));
+    if (was && !calm()) bar.animate([{ transform: "translateY(80px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 420, easing: "cubic-bezier(0.16, 1, 0.3, 1)" });
   }
 }
 
-let turn = 0, poll;
+let turn = 0, poll, lastSpot = 0;
+/** Ekran tartibi: o'ngdagi ekran o'ngdan, chapdagisi chapdan kirib keladi. */
+const spot = ([name, ...rest]) => ({ menu: 0, item: 0.3, cart: 0.6, book: 1, mine: 2, admin: 3 }[name] ?? 0) + rest.length * 0.1;
 export async function render(keepScroll = false) {
   const mine = ++turn;
   clearInterval(poll);
   const [name, ...rest] = route();
-  const back = ["item", "cart"].includes(name) || (name === "admin" && rest.length > 1);
+  const back = ["item", "cart"].includes(name) || (name === "admin" && rest.length > 0);
   if (tg?.BackButton) back ? tg.BackButton.show() : tg.BackButton.hide();
   drawTabs(); drawCartbar();
   const screen = { menu: menuScreen, item: itemScreen, cart: cartScreen, book: bookScreen, mine: mineScreen, admin: S.boot.admin ? adminScreen : menuScreen }[name] ?? menuScreen;
@@ -92,17 +110,25 @@ export async function render(keepScroll = false) {
   view.replaceChildren(...nodes.flat().filter(Boolean));
   const chip = view.querySelector('.chips [aria-current="true"]');
   if (chip) chip.parentElement.scrollLeft = chip.offsetLeft - 16;
+  const now = spot([name, ...rest]);
+  view.classList.remove("enter");
+  if (!keepScroll) {
+    view.style.setProperty("--dx", now === lastSpot ? "0px" : now > lastSpot ? "28px" : "-28px");
+    void view.offsetWidth; // animatsiya har safar boshidan boshlansin
+    view.classList.add("enter");
+  }
+  lastSpot = now;
   if (!keepScroll) { scrollTo(0, 0); view.focus({ preventScroll: true }); }
   // Holatlar o'zgarib turadigan ekranlar o'zi yangilanadi.
   if (name === "mine" || (name === "admin" && ["orders", "bookings", undefined].includes(rest[0])))
     poll = setInterval(() => {
-      if (!document.hidden && !["SELECT", "INPUT", "TEXTAREA"].includes(document.activeElement?.tagName)) render(true);
+      if (!document.hidden && !document.activeElement?.matches("select, textarea, input:not([type=radio]):not([type=checkbox])")) render(true);
     }, 15000);
 }
 
 // --- Menyu ---
 function dish(i) {
-  const counter = stepper(S.cart[i.id] ?? 0, (q) => setQty(i.id, q), { label: i.name });
+  const counter = stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name });
   const text = h("button", { type: "button", className: "open info", onclick: () => go(`item/${i.id}`) },
     h("h3", { className: "wrap" }, i.name), i.description && h("p", { className: "small muted clamp" }, i.description));
   const foot = h("div", { className: "foot" }, h("span", { className: "price" }, money(i.price)), counter);
@@ -143,7 +169,7 @@ function menuScreen() {
     body.replaceChildren(...[
       top.length >= 3 && h("section", { className: "section" }, h("h2", null, "Ko'p buyurtma qilinadi"), h("ul", { className: "strip" }, top.map((i) => h("li", { className: "glass" },
         h("button", { type: "button", className: "open", onclick: () => go(`item/${i.id}`) }, i.photo && h("img", { src: i.photo, alt: "", width: 168, height: 126, loading: "lazy" }), h("h3", { className: "wrap" }, i.name)),
-        h("div", null, h("p", { className: "price small" }, money(i.price)), stepper(S.cart[i.id] ?? 0, (q) => setQty(i.id, q), { label: i.name })))))),
+        h("div", null, h("p", { className: "price small" }, money(i.price)), stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name })))))),
       chips, ...sections].filter(Boolean));
     if (!chips) return;
     spy = new IntersectionObserver((es) => {
@@ -167,7 +193,7 @@ function itemScreen(id) {
   return [
     i.photo && h("img", { className: "photo", src: i.photo, alt: i.name, width: 640, height: 480 }),
     h("div", { className: "head" }, h("div", { className: "split" }, h("h1", { className: "wrap" }, i.name), heart(i)), i.description && h("p", { className: "wrap" }, i.description)),
-    h("div", { className: "panel glass dish" }, h("strong", { className: "price" }, money(i.price)), stepper(S.cart[i.id] ?? 0, (q) => setQty(i.id, q), { label: i.name })),
+    h("div", { className: "panel glass dish" }, h("strong", { className: "price" }, money(i.price)), stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name })),
     button("Menyuga qaytish", "quiet block", () => go("menu")),
   ];
 }
@@ -200,7 +226,7 @@ const locate = () => new Promise((ok, no) => {
 // --- Savat va buyurtma ---
 function cartScreen() {
   const c = S.boot.cafe, f = S.form;
-  if (!cartLines().length) return [empty("Savat bo'sh", "Menyudan taom tanlang, hisob shu yerda chiqadi.", button("Menyuni ochish", "primary", () => go("menu")))];
+  if (!cartLines().length) return [empty("Savat bo'sh", "Menyudan taom tanlang, hisob shu yerda chiqadi.", button("Menyuni ochish", "primary", () => go("menu")), "cart")];
   const bill = h("dl", { className: "bill" });
   const submit = button("Buyurtma berish", "primary block", send);
   const drawBill = () => {
@@ -260,8 +286,8 @@ function cartScreen() {
       S.cart = {}; Object.assign(f, { key: null, comment: "", promo: null, code: "", due: "" });
       reload().catch(() => {});
       tg?.HapticFeedback?.notificationOccurred?.("success");
-      toast(`Buyurtma №${o.id} yuborildi. Holati shu yerda ko'rinadi.`);
       go("mine");
+      celebrate(`Buyurtma №${o.id} yuborildi`, "Qabul qilinganda botdan xabar keladi.");
     } catch (e) {
       // 409: narx yoki mavjudlik o'zgargan, yangi hisobni ko'rsatamiz.
       if (e.status === 409) { await reload(); render(true); }
@@ -279,41 +305,68 @@ function cartScreen() {
 }
 
 // --- Bron ---
+const WEEK = { dushanba: "Dush", seshanba: "Sesh", chorshanba: "Chor", payshanba: "Pay", juma: "Juma", shanba: "Shan", yakshanba: "Yak" };
+const PARTS = [["am", "Ertalab"], ["day", "Kunduzi"], ["eve", "Kechqurun"]];
 async function bookScreen() {
-  if (!S.boot.cafe.bookings) return [h("h1", null, "Joy bron qilish"), empty("Bron vaqtincha yopiq", S.boot.cafe.phone ? `Qo'ng'iroq qiling: ${S.boot.cafe.phone}` : "Birozdan keyin qayta kiring.")];
+  const title = h("header", { className: "split" }, h("h1", null, "Joy bron qilish"), pic("tables", 72, "float"));
+  if (!S.boot.cafe.bookings) return [title, empty("Bron vaqtincha yopiq", S.boot.cafe.phone ? `Qo'ng'iroq qiling: ${S.boot.cafe.phone}` : "Birozdan keyin qayta kiring.", null, "book")];
   const days = await api("slots");
   const f = S.book;
   f.guests ??= 2; f.phone ??= S.form.phone || S.boot.phone;
   if (!days.some((d) => d.label === f.day)) f.day = days[0].label;
-  const times = h("div");
+  const times = h("div", { className: "stack" });
+  const send = button("", "primary block", submit);
+  const sync = () => {
+    const slot = days.find((d) => d.label === f.day).slots.find((s) => s.at === f.at);
+    send.textContent = slot ? `Bron qilish: ${f.day.split(", ")[0].toLowerCase()} ${slot.label}, ${f.guests} kishi` : "Vaqtni tanlang";
+    send.disabled = !slot;
+  };
   const drawTimes = () => {
     const slots = days.find((d) => d.label === f.day).slots;
     if (!slots.some((s) => s.at === f.at)) f.at = null;
-    times.replaceChildren(radios("Vaqt", "at", slots.map((s) => [s.at, s.label]), f.at, (v) => { f.at = v; f.key = null; }, "slots"));
+    const parts = PARTS.filter(([k]) => slots.some((s) => s.part === k));
+    if (!parts.some(([k]) => k === f.part)) f.part = slots.find((s) => s.at === f.at)?.part ?? parts[0][0];
+    times.replaceChildren(
+      parts.length > 1 ? radios("Vaqt", "part", parts, f.part, (v) => { f.part = v; drawTimes(); times.querySelector('[name="part"]:checked')?.focus(); }) : "",
+      h("div", { className: "slots", role: "radiogroup", ariaLabel: "Soat" }, slots.filter((s) => s.part === f.part).map((s) =>
+        h("label", { className: "opt" }, h("input", { type: "radio", name: "at", value: s.at, checked: s.at === f.at, onchange: () => { f.at = s.at; f.key = null; sync(); } }), s.label))));
+    sync();
   };
+  // Kun kartasi: tepada "Bugun" yoki hafta kuni, pastda sana.
+  const dayCards = h("fieldset", null, h("legend", { className: "visually-hidden" }, "Kun"), h("div", { className: "days" }, days.map((d) => {
+    const [x, y] = d.label.split(", "), [top, date] = /^\d/.test(x) ? [y, x] : [x, y];
+    return h("label", { className: "opt daycard" }, h("input", { type: "radio", name: "day", value: d.label, checked: d.label === f.day, onchange: () => { f.day = d.label; f.key = null; drawTimes(); } }),
+      h("span", { className: "small" }, WEEK[top] ?? top), h("strong", null, date));
+  })));
+  // Raqam ma'lum bo'lsa, maydon o'rniga bitta qator turadi.
+  const phone = h("div");
+  const drawPhone = (edit) => phone.replaceChildren(edit || !f.phone ? phoneField(f)
+    : h("div", { className: "split" }, h("span", null, "Telefon", h("br"), h("strong", { className: "num" }, f.phone)), button("O'zgartirish", "quiet", () => drawPhone(true))));
+  drawPhone(false);
+  const note = h("div");
+  const noteField = () => field("Izoh", h("textarea", { name: "comment", maxLength: 300, placeholder: "Masalan, deraza yonidan", value: f.comment ?? "", oninput: (e) => { f.comment = e.target.value; } }));
+  note.append(f.comment ? noteField() : button([icon("plus"), "Izoh qo'shish"], "quiet", () => { note.replaceChildren(noteField()); note.querySelector("textarea").focus(); }));
+
+  async function submit() {
+    f.key ??= newKey();
+    try {
+      await api("book", { key: f.key, at: f.at, guests: f.guests, phone: f.phone, comment: f.comment ?? "" });
+      S.form.phone ||= f.phone;
+      S.book = {};
+      tg?.HapticFeedback?.notificationOccurred?.("success");
+      go("mine");
+      celebrate("So'rov yuborildi", "Bron tasdiqlanganda botdan xabar keladi.");
+    } catch (e) {
+      if (e.status === 409) render(true);
+      throw e;
+    }
+  }
   drawTimes();
   return [
-    h("header", { className: "head" }, h("h1", null, "Joy bron qilish"), h("p", { className: "muted" }, "So'rov yuboring, tasdiqlanganda botdan xabar keladi.")),
-    h("section", { className: "form glass" }, radios("Kun", "day", days.map((d) => [d.label, d.label]), f.day, (v) => { f.day = v; drawTimes(); }, "days"),
-    times),
-    h("section", { className: "form glass" }, h("div", { className: "split" }, h("span", null, "Necha kishi"), stepper(f.guests, (v) => { f.guests = v; f.key = null; }, { min: 1, max: 50, label: "Mehmonlar" })),
-    phoneField(f),
-    field("Izoh", h("textarea", { name: "comment", maxLength: 300, placeholder: "Masalan, deraza yonidan", value: f.comment ?? "", oninput: (e) => { f.comment = e.target.value; } }))),
-    button("Bron so'rovini yuborish", "primary block", async () => {
-      if (!f.at) return toast("Vaqtni tanlang.");
-      f.key ??= newKey();
-      try {
-        const b = await api("book", { key: f.key, at: f.at, guests: f.guests, phone: f.phone, comment: f.comment ?? "" });
-        S.form.phone ||= f.phone;
-        S.book = {};
-        tg?.HapticFeedback?.notificationOccurred?.("success");
-        toast(`Bron №${b.id} yuborildi.`);
-        go("mine");
-      } catch (e) {
-        if (e.status === 409) render(true);
-        throw e;
-      }
-    }),
+    title, dayCards, times,
+    h("section", { className: "form glass" },
+      h("div", { className: "split" }, h("span", null, "Necha kishi"), stepper(f.guests, (v) => { f.guests = v; f.key = null; sync(); }, { min: 1, max: 50, label: "Mehmonlar" })), phone, note),
+    h("div", { className: "dock" }, send),
   ];
 }
 
@@ -347,7 +400,7 @@ async function repeat(o) {
 // --- Mijozning buyurtma va bronlari ---
 async function mineScreen() {
   const { orders, bookings } = await api("mine");
-  if (!orders.length && !bookings.length) return [empty("Hali buyurtma yo'q", "Buyurtma va bronlaringiz holati shu yerda ko'rinadi.", button("Menyuni ochish", "primary", () => go("menu")))];
+  if (!orders.length && !bookings.length) return [empty("Hali buyurtma yo'q", "Buyurtma va bronlaringiz holati shu yerda ko'rinadi.", button("Menyuni ochish", "primary", () => go("menu")), "mine")];
   const cancel = (method, id, q) => button("Bekor qilish", "danger", async () => {
     if (!(await ask(q))) return;
     try { await api(method, { id }); } finally { render(true); }

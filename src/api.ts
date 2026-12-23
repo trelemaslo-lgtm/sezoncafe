@@ -153,7 +153,10 @@ export function createApi(store: Store, tg: Api) {
       await notifyAdmins(tg, store, orderText(o, true), orderAdminKeyboard(o));
       return orderView(o, false);
     },
-    slots: () => store.bookDays().map((d) => ({ label: dayLabel(d.day, store.clock()), slots: d.slots.map((at) => ({ at, label: fmtTime(at) })) })),
+    slots: () => store.bookDays().map((d) => ({ label: dayLabel(d.day, store.clock()), slots: d.slots.map((at) => {
+      const hour = (at - d.day) / 3600_000; // yarim tundan keyingi vaqt 24 dan katta, ya'ni kechqurunga kiradi
+      return { at, label: fmtTime(at), part: hour < 12 ? "am" : hour < 17 ? "day" : "eve" };
+    }) })),
     book: async (a, user) => {
       const key = keyArg(a.key);
       const again = store.bookingByKey(user, key);
@@ -187,6 +190,15 @@ export function createApi(store: Store, tg: Api) {
   const stale = () => new ApiError("Holat allaqachon o'zgargan.", 409);
   const priceArg = (v: unknown) => int(v, 1, 999_999_999);
   const admin: Record<string, Handler> = {
+    "a.home": () => {
+      const o = store.activeOrders(), b = store.activeBookings(), s = store.settings();
+      const { revenue, total } = store.stats(dayStart(store.clock()));
+      return {
+        orders: o.length, newOrders: o.filter((x) => x.status === "new").length,
+        bookings: b.length, newBookings: b.filter((x) => x.status === "new").length,
+        revenue, total, orders_open: s.orders_open === "1", bookings_open: s.bookings_open === "1",
+      };
+    },
     "a.orders": () => store.activeOrders().map((o) => orderView(o, true)),
     "a.moveOrder": async (a) => {
       const o = store.moveOrder(int(a.id), a.status as OrderStatus);

@@ -14,15 +14,44 @@ import f8 from "../public/app/logo-dark.png";
 import f9 from "../public/app/logo.png";
 import f10 from "../public/app/tokens.css";
 import f11 from "../public/app/wreath.png";
+import i0 from "../public/app/icons/admin.webp";
+import i1 from "../public/app/icons/admins.webp";
+import i2 from "../public/app/icons/book.webp";
+import i3 from "../public/app/icons/cart.webp";
+import i4 from "../public/app/icons/done.webp";
+import i5 from "../public/app/icons/history.webp";
+import i6 from "../public/app/icons/menu.webp";
+import i7 from "../public/app/icons/mine.webp";
+import i8 from "../public/app/icons/news.webp";
+import i9 from "../public/app/icons/promos.webp";
+import i10 from "../public/app/icons/reviews.webp";
+import i11 from "../public/app/icons/settings.webp";
+import i12 from "../public/app/icons/stats.webp";
+import i13 from "../public/app/icons/tables.webp";
 
 const TYPES: Record<string, string> = {
   html: "text/html; charset=utf-8",
   css: "text/css; charset=utf-8",
   js: "text/javascript; charset=utf-8",
+  webp: "image/webp",
   png: "image/png",
   woff2: "font/woff2",
 };
 const FILES: Record<string, ArrayBuffer> = {
+  "icons/admin.webp": i0,
+  "icons/admins.webp": i1,
+  "icons/book.webp": i2,
+  "icons/cart.webp": i3,
+  "icons/done.webp": i4,
+  "icons/history.webp": i5,
+  "icons/menu.webp": i6,
+  "icons/mine.webp": i7,
+  "icons/news.webp": i8,
+  "icons/promos.webp": i9,
+  "icons/reviews.webp": i10,
+  "icons/settings.webp": i11,
+  "icons/stats.webp": i12,
+  "icons/tables.webp": i13,
   "admin.js": f0,
   "app.css": f1,
   "app.js": f2,

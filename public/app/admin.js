@@ -1,7 +1,9 @@
 import { isOwner, reload, render } from "./app.js";
-import { api, ask, billLines, button, empty, field, h, money, stars, stepper, tag, tg, toast } from "./lib.js";
+import { api, ask, billLines, button, empty, field, h, icon, money, pic, radios, stars, stepper, tag, tg, toast, toggle } from "./lib.js";
 
-const SECTIONS = [["orders", "Buyurtmalar"], ["bookings", "Bronlar"], ["menu", "Menyu"], ["stats", "Hisobot"], ["history", "Tarix"], ["reviews", "Baholar"], ["promos", "Promokodlar"], ["tables", "Stollar"], ["settings", "Sozlamalar"], ["news", "Xabar yuborish"], ["admins", "Adminlar"]];
+const TITLES = Object.fromEntries([["orders", "Buyurtmalar"], ["bookings", "Bronlar"], ["menu", "Menyu"], ["stats", "Hisobot"], ["history", "Tarix"], ["reviews", "Baholar"], ["promos", "Promokodlar"], ["tables", "Stollar"], ["settings", "Sozlamalar"], ["news", "Xabar"], ["admins", "Adminlar"]]);
+/** Ichki bo'lim nomi -> 3D ikonka. */
+const ART = { orders: "mine", bookings: "book" };
 const go = (r) => { location.hash = `/admin/${r}`; };
 /** Amalni bajarib, ekranni yangilaydi; xatoda ham yangi holat ko'rinadi. */
 const act = async (method, args) => { try { return await api(method, args); } finally { await render(true); } };
@@ -20,15 +22,36 @@ const orderCard = (o) => h("article", { className: "card glass" },
       h("div", null, h("dt", null, `${o.at}, ${o.pay === "cash" ? "naqd" : "karta"}`), h("dd", null, h("strong", null, money(o.total))))),
     h("div", { className: "row" }, NEXT(o, `Buyurtma №${o.id}`, "a.moveOrder")));
 
+// --- Bosh sahifa ---
+async function home() {
+  const d = await api("a.home");
+  const big = (k, n, fresh) => h("button", { type: "button", className: "tile big glass", onclick: () => go(k) }, pic(ART[k], 76),
+    h("span", { className: "count num" }, String(n)), h("span", null, TITLES[k]), fresh > 0 && h("span", { className: "tag new" }, `${fresh} ta yangi`));
+  const open = (key, label, on) => h("label", { className: "switch" }, label, toggle(label, on, async (v) => { await api("a.toggle", { key, on: v }); await reload(); }));
+  return [
+    h("header", { className: "hero" }, h("p", null, "Bugungi tushum"), h("p", { className: "sum num" }, money(d.revenue)), h("p", null, d.total ? `${d.total} ta buyurtma tushdi` : "Bugun hali buyurtma yo'q")),
+    h("div", { className: "tiles two" }, big("orders", d.orders, d.newOrders), big("bookings", d.bookings, d.newBookings)),
+    h("div", { className: "panel glass" }, open("orders_open", "Buyurtma qabul qilish", d.orders_open), open("bookings_open", "Bron qabul qilish", d.bookings_open)),
+    h("div", { className: "tiles three" }, Object.entries(TITLES).filter(([k]) => !ART[k]).map(([k, l]) =>
+      h("button", { type: "button", className: "tile glass", onclick: () => go(k) }, pic(k, 56), h("span", null, l)))),
+  ];
+}
+
+let filter = "all";
 async function orders() {
   const list = await api("a.orders");
-  if (!list.length) return [empty("Faol buyurtma yo'q", "Yangi buyurtma kelganda shu yerda chiqadi va botdan xabar boradi.")];
-  return [h("div", { className: "stack" }, list.map(orderCard))];
+  if (!list.length) return [empty("Faol buyurtma yo'q", "Yangi buyurtma kelganda shu yerda chiqadi va botdan xabar boradi.", null, "mine")];
+  const isNew = (o) => o.status === "new";
+  const groups = { all: list, new: list.filter(isNew), work: list.filter((o) => !isNew(o)) };
+  const out = h("div", { className: "stack" });
+  const draw = () => out.replaceChildren(...(groups[filter].length ? groups[filter].map(orderCard) : [h("p", { className: "muted" }, "Bu bo'limda hozir buyurtma yo'q.")]));
+  draw();
+  return [radios("", "filter", [["all", `Hammasi ${list.length}`], ["new", `Yangi ${groups.new.length}`], ["work", `Jarayonda ${groups.work.length}`]], filter, (v) => { filter = v; draw(); }), out];
 }
 
 async function bookings() {
   const list = await api("a.bookings");
-  if (!list.length) return [empty("Faol bron yo'q", "Mijoz so'rov yuborganda shu yerda chiqadi.")];
+  if (!list.length) return [empty("Faol bron yo'q", "Mijoz so'rov yuborganda shu yerda chiqadi.", null, "book")];
   return [h("div", { className: "stack" }, list.map((b) => {
     const pick = h("select", { className: "pick", ariaLabel: "Stol" }, b.tables?.map((t) => h("option", { value: String(t.id) }, `${t.name}, ${t.seats} o'rin`)), h("option", { value: "" }, b.tables?.length ? "Stolsiz" : "Mos bo'sh stol yo'q, stolsiz"));
     return h("article", { className: "card glass" },
@@ -42,18 +65,24 @@ async function bookings() {
 }
 
 // --- Menyu ---
+const closed = new Set();
 async function menu(mode, id) {
   const cats = await api("a.menu");
   if (mode === "item" || mode === "new") return itemForm(cats, mode, Number(id));
   if (mode === "cat") return catForm(cats.find((c) => c.id === Number(id)));
   return [
-    ...cats.map((c) => h("section", { className: "section" }, h("h2", { className: "wrap" }, c.name, !c.visible && " (yashirilgan)"),
-      h("ul", { className: "list glass" }, c.items.map((i) => h("li", { className: `dish ${i.available ? "" : "off"}` },
-        h("button", { type: "button", className: "open info", onclick: () => go(`menu/item/${i.id}`) }, h("h3", { className: "wrap" }, i.name), h("p", { className: "price small" }, money(i.price))),
-        button(i.available ? "Tugadi" : "Sotuvga qaytarish", "quiet", async () => { await act("a.toggleItem", { id: i.id }); await reload(); })))),
-      h("div", { className: "row", style: "margin-top: var(--space-sm)" }, button("Taom qo'shish", "", () => go(`menu/new/${c.id}`)), button("Bo'limni tahrirlash", "quiet", () => go(`menu/cat/${c.id}`))))),
+    ...cats.map((c) => h("details", { className: "fold glass", open: !closed.has(c.id), ontoggle: (e) => { e.currentTarget.open ? closed.delete(c.id) : closed.add(c.id); } },
+      h("summary", null, h("h2", { className: "wrap" }, c.name), h("span", { className: "muted small" }, c.visible ? `${c.items.length} ta taom` : "yashirilgan")),
+      h("ul", { className: "rows" }, c.items.map((i) => {
+        const li = h("li", { className: `item ${i.available ? "" : "off"}` },
+          i.photo ? h("img", { src: i.photo, alt: "", width: 52, height: 52, loading: "lazy" }) : pic("menu", 52, "ghost"),
+          h("button", { type: "button", className: "open", onclick: () => go(`menu/item/${i.id}`) }, h("h3", { className: "wrap" }, i.name), h("p", { className: "price small muted" }, money(i.price))),
+          toggle(`${i.name}: sotuvda`, i.available, async (v) => { await api("a.toggleItem", { id: i.id }); li.classList.toggle("off", !v); await reload(); }));
+        return li;
+      })),
+      h("div", { className: "row" }, button([icon("plus"), "Taom qo'shish"], "grow", () => go(`menu/new/${c.id}`)), button([icon("edit"), "Bo'lim"], "quiet", () => go(`menu/cat/${c.id}`), { ariaLabel: `${c.name}: bo'limni tahrirlash` })))),
     !cats.length && empty("Menyu bo'sh", "Avval bo'lim oching, masalan Salatlar, keyin unga taom qo'shing."),
-    nameForm("Yangi bo'lim nomi", "Bo'lim qo'shish", async (name) => { await api("a.saveCategory", { name }); await render(true); }),
+    h("section", { className: "form glass" }, nameForm("Yangi bo'lim nomi", "Bo'lim qo'shish", async (name) => { await api("a.saveCategory", { name }); await render(true); })),
   ];
 }
 function nameForm(label, action, save, value = "") {
@@ -98,9 +127,9 @@ function itemForm(cats, mode, id) {
     drop = false; img.src = URL.createObjectURL(file); img.hidden = false;
   } });
   return [
-    h("h1", null, i.id ? "Taomni tahrirlash" : "Yangi taom"), img, field("Rasm", input),
+    h("section", { className: "form glass" }, img, field("Rasm", input),
     i.photo && button("Rasmni olib tashlash", "quiet", () => { file = null; drop = true; img.hidden = true; }),
-    field("Nomi", name), field("Narxi, so'm", price), field("Tavsif", desc),
+    field("Nomi", name), field("Narxi, so'm", price), field("Tavsif", desc)),
     button("Saqlash", "primary block", async () => {
       const p = Number(price.value.replace(/[\s.,]/g, ""));
       if (!name.value.trim()) { name.focus(); return toast("Nomini yozing."); }
@@ -123,23 +152,20 @@ async function tables() {
   return [
     list.length ? h("ul", { className: "list glass" }, list.map((t) => h("li", { className: "dish" }, h("div", { className: "info" }, h("h3", { className: "wrap" }, t.name), h("p", { className: "small muted" }, `${t.seats} o'rin`)),
       button("O'chirish", "danger", async () => { if (await ask(`«${t.name}» o'chirilsinmi?`)) await act("a.deleteTable", { id: t.id }); }))))
-      : empty("Stol qo'shilmagan", "Stollarni kiriting, shunda bronda bo'sh stolni tanlaysiz va bir stolga ikki bron tushmaydi."),
-    h("div", { className: "panel glass split" }, h("span", null, "O'rinlar soni"), stepper(seats, (v) => { seats = v; }, { min: 1, max: 100, label: "O'rinlar" })),
-    nameForm("Stol nomi", "Stol qo'shish", async (name) => { await api("a.addTable", { name, seats }); await render(true); }),
+      : empty("Stol qo'shilmagan", "Stollarni kiriting, shunda bronda bo'sh stolni tanlaysiz va bir stolga ikki bron tushmaydi.", null, "tables"),
+    h("section", { className: "form glass" }, h("div", { className: "split" }, h("span", null, "O'rinlar soni"), stepper(seats, (v) => { seats = v; }, { min: 1, max: 100, label: "O'rinlar" })),
+      nameForm("Stol nomi", "Stol qo'shish", async (name) => { await api("a.addTable", { name, seats }); await render(true); })),
   ];
 }
 
+const GROUPS = [["Kafe", ["name", "phone", "address"]], ["Ish vaqti", ["open_time", "close_time"]], ["Yetkazish va to'lov", ["delivery_fee", "free_from", "min_order", "card"]], ["Bron", ["booking_minutes"]]];
 async function settings() {
   const s = await api("a.settings");
-  const toggle = (key, label, on) => h("label", { className: "switch" }, label, h("input", { type: "checkbox", checked: on, onchange: async (e) => {
-    const box = e.currentTarget;
-    try { await api("a.toggle", { key, on: box.checked }); await reload(); } catch (err) { box.checked = !box.checked; toast(err.message); }
-  } }));
-  const inputs = s.fields.map((f) => h("input", { type: f.kind === "time" ? "time" : "text", name: f.key, inputMode: ["money", "minutes"].includes(f.kind) ? "numeric" : null, maxLength: 200, value: f.value }));
+  const byKey = Object.fromEntries(s.fields.map((f) => [f.key, { ...f, input: h("input", { type: f.kind === "time" ? "time" : "text", name: f.key, inputMode: ["money", "minutes"].includes(f.kind) ? "numeric" : null, maxLength: 200, value: f.value }) }]));
   return [
-    h("div", { className: "panel glass" }, toggle("orders_open", "Buyurtma qabul qilish", s.orders_open), toggle("bookings_open", "Bron qabul qilish", s.bookings_open)),
-    h("div", { className: "form glass" }, s.fields.map((f, n) => field(f.kind === "money" ? `${f.label}, so'm (0 bo'lsa yo'q)` : f.label, inputs[n]))),
-    button("Saqlash", "primary block", async () => { await api("a.saveSettings", Object.fromEntries(inputs.map((i) => [i.name, i.value]))); await reload(); toast("Saqlandi."); }),
+    ...GROUPS.map(([title, keys]) => h("section", { className: "form glass" }, h("h2", null, title), h("div", { className: title === "Ish vaqti" ? "pair" : "stack" },
+      keys.map((k) => byKey[k]).map((f) => field(f.kind === "money" ? `${f.label}, so'm (0 bo'lsa yo'q)` : f.label, f.input))))),
+    h("div", { className: "dock" }, button("Saqlash", "primary block", async () => { await api("a.saveSettings", Object.fromEntries(s.fields.map((f) => [f.key, byKey[f.key].input.value]))); await reload(); toast("Saqlandi."); })),
   ];
 }
 
@@ -167,7 +193,7 @@ async function history() {
   let wait, last = 0;
   const load = async (q) => {
     const n = ++last, list = await api("a.history", { q });
-    if (n === last) out.replaceChildren(...(list.length ? list.map(orderCard) : [empty("Topilmadi", q ? "Raqam, ism yoki telefon bilan qidiring." : "Yakunlangan buyurtmalar shu yerda saqlanadi.")]));
+    if (n === last) out.replaceChildren(...(list.length ? list.map(orderCard) : [empty("Topilmadi", q ? "Raqam, ism yoki telefon bilan qidiring." : "Yakunlangan buyurtmalar shu yerda saqlanadi.", null, "history")]));
   };
   await load("");
   return [h("div", { className: "search" }, h("input", { type: "search", name: "q", maxLength: 60, ariaLabel: "Buyurtma qidirish", placeholder: "Buyurtma raqami, ism yoki telefon", oninput: (e) => {
@@ -177,7 +203,7 @@ async function history() {
 
 async function reviews() {
   const r = await api("a.reviews");
-  if (!r.n) return [empty("Baho hali yo'q", "Buyurtma yakunlangach, mijoz ilovada baho va fikr qoldira oladi.")];
+  if (!r.n) return [empty("Baho hali yo'q", "Buyurtma yakunlangach, mijoz ilovada baho va fikr qoldira oladi.", null, "reviews")];
   return [h("p", null, `O'rtacha ${r.avg.toFixed(1)}, jami ${r.n} ta baho`), h("div", { className: "stack" }, r.list.map((x) => h("article", { className: "card glass" },
     h("header", null, h("h3", { className: "wrap" }, x.user_name), stars(x.stars)), x.text && h("p", { className: "wrap" }, x.text), h("p", { className: "small muted" }, `Buyurtma №${x.order_id}, ${x.at}`))))];
 }
@@ -191,7 +217,7 @@ async function promos() {
     list.length ? h("ul", { className: "list glass" }, list.map((p) => h("li", { className: "dish" }, h("div", { className: "info" }, h("h3", null, `${p.code}, ${p.percent}%`),
       h("p", { className: "small muted" }, `${p.min_order ? `${money(p.min_order)} dan` : "Har qanday summa"}, ${p.used} marta ishlatilgan`)),
       button("O'chirish", "danger", async () => { if (await ask(`${p.code} o'chirilsinmi?`)) await act("a.deletePromo", { code: p.code }); }))))
-      : empty("Promokod yo'q", "Kod yarating va mijozlarga tarqating. Har bir mijoz kodni bir marta ishlatadi."),
+      : empty("Promokod yo'q", "Kod yarating va mijozlarga tarqating. Har bir mijoz kodni bir marta ishlatadi.", null, "promos"),
     h("section", { className: "form glass" }, field("Kod", code), h("div", { className: "split" }, h("span", null, "Chegirma, %"), stepper(percent, (v) => { percent = v; }, { min: 1, max: 90, label: "Chegirma" })),
       field("Eng kam summa, so'm", min),
       button("Promokod yaratish", "primary block", async () => {
@@ -230,8 +256,13 @@ async function admins(owner) {
   ];
 }
 
-export async function adminScreen(section = "orders", ...rest) {
-  const chips = h("div", { className: "chips glass lens" }, SECTIONS.map(([k, l]) => h("button", { type: "button", className: "chip", "aria-current": String(k === section), onclick: () => go(k) }, l)));
-  const body = await ({ orders, bookings, menu, tables, settings, stats, history, reviews, promos, news, admins: () => admins(isOwner()) }[section] ?? orders)(...rest);
-  return [chips, ...body.flat().filter(Boolean)];
+export async function adminScreen(section, ...rest) {
+  if (!section || !Object.hasOwn(TITLES, section)) return home();
+  const body = await { orders, bookings, menu, tables, settings, stats, history, reviews, promos, news, admins: () => admins(isOwner()) }[section](...rest);
+  const title = rest[0] === "new" ? "Yangi taom" : rest[0] === "item" ? "Taomni tahrirlash" : rest[0] === "cat" ? "Bo'limni tahrirlash" : TITLES[section];
+  return [
+    h("header", { className: "subhead" }, h("button", { type: "button", className: "iconbtn glass", ariaLabel: "Orqaga", onclick: () => { location.hash = rest.length ? `/admin/${section}` : "/admin"; } }, icon("back")),
+      h("h1", { className: "wrap" }, title), pic(ART[section] ?? section, 48)),
+    ...body.flat().filter(Boolean),
+  ];
 }

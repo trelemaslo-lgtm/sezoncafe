@@ -15,10 +15,7 @@ export function h(tag, props, ...kids) {
 }
 
 const PATHS = {
-  menu: "M5 4v7a2 2 0 0 0 4 0V4M7 4v16M17 4c-2 1-3 4-3 7h3m0-7v16",
-  book: "M4 6h16v14H4zM4 10h16M8 3v4M16 3v4",
-  mine: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6",
-  admin: "M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M8 15v4",
+  back: "M15 5l-7 7 7 7", edit: "M5 19h3L19 8l-3-3L5 16z",
   heart: "M12 20s-7.500-4.600-7.500-10.200A4.200 4.200 0 0 1 12 7.300a4.200 4.200 0 0 1 7.500 2.500C19.500 15.400 12 20 12 20z",
   star: "M12 4l2.500 5.200 5.700.8-4.100 4 1 5.700-5.100-2.700-5.100 2.700 1-5.700-4.100-4 5.700-.8z",
   plus: "M12 6v12M6 12h12", minus: "M6 12h12", pin: "M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zM12 8v4M10 10h4",
@@ -30,6 +27,46 @@ export function icon(name) {
   const p = document.createElementNS(NS, "path");
   p.setAttribute("d", PATHS[name]); s.append(p);
   return s;
+}
+
+/** 3D ikonka (public/app/icons). */
+export const pic = (name, size, cls = "") => h("img", { className: `pic3d ${cls}`, src: `./icons/${name}.webp`, alt: "", width: size, height: size });
+
+export const calm = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const SPRING = "cubic-bezier(0.34, 1.56, 0.64, 1)";
+export const pop = (el, from = 0.7) => { if (!calm()) el?.animate([{ transform: `scale(${from})` }, { transform: "scale(1)" }], { duration: 380, easing: SPRING }); };
+
+/** Taom rasmi (yoki savat ikonkasi) bosilgan joydan savatga uchadi. */
+export function fly(from, src) {
+  const to = document.querySelector("#cartbar .btn");
+  if (calm() || !to || !from.isConnected) return;
+  const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+  const el = h("img", { className: "fly", src: src ?? "./icons/menu.webp", alt: "", width: 48, height: 48 });
+  document.body.append(el);
+  const x = a.left + a.width / 2 - 24, y = a.top + a.height / 2 - 24, dx = b.left + 32 - x - 24, dy = b.top + b.height / 2 - y - 24;
+  el.style.translate = `${x}px ${y}px`;
+  el.animate([{ transform: "scale(0.6)", opacity: 0.9 }, { transform: `translate(${dx * 0.45}px, ${Math.min(dy * 0.2, 0) - 70}px) scale(1.1)`, opacity: 1, offset: 0.4 },
+    { transform: `translate(${dx}px, ${dy}px) scale(0.3)`, opacity: 0.4 }], { duration: 560, easing: "cubic-bezier(0.4, 0, 0.6, 1)" }).finished.finally(() => { el.remove(); pop(to, 0.95); });
+}
+
+/** Yakun ekrani: belgi, matn va logotip barglari yog'ishi. */
+export function celebrate(title, text) {
+  const box = h("div", { className: "cheer", role: "status" }, h("div", { className: "cheerbox glass" }, pic("done", 112), h("h2", null, title), h("p", { className: "muted" }, text)));
+  document.body.append(box);
+  if (!calm()) {
+    pop(box.querySelector("img"), 0.2);
+    for (let n = 0; n < 18; n++) {
+      const l = h("i", { className: "leaf", ariaHidden: "true" });
+      l.style.left = `${Math.random() * 100}%`;
+      box.append(l);
+      const turn = Math.random() * 360, side = Math.random() * 120 - 60;
+      l.animate([{ transform: `translate(0, -40px) rotate(${turn}deg)` }, { transform: `translate(${side}px, 105vh) rotate(${turn + 400}deg)` }],
+        { duration: 1700 + Math.random() * 1100, delay: Math.random() * 350, fill: "both", easing: "cubic-bezier(0.3, 0.2, 0.7, 1)" });
+    }
+  }
+  const close = () => box.isConnected && (calm() ? box.remove() : box.animate({ opacity: 0 }, { duration: 220 }).finished.finally(() => box.remove()));
+  box.addEventListener("click", close);
+  setTimeout(close, 2600);
 }
 
 export const money = (n) => `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0")}\u00a0so'm`;
@@ -80,7 +117,7 @@ export function stepper(value, onChange, { min = 0, max = 50, label = "" } = {})
   const out = h("output", null, String(value));
   const set = (d) => {
     value = Math.min(max, Math.max(min, value + d));
-    out.textContent = String(value); sync(); onChange(value);
+    out.textContent = String(value); sync(); pop(out); onChange(value, d > 0 ? plus : null);
   };
   const minus = h("button", { type: "button", ariaLabel: `${label}: kamaytirish`, onclick: () => set(-1) }, icon("minus"));
   const plus = h("button", { type: "button", ariaLabel: `${label}: ko'paytirish`, onclick: () => set(1) }, icon("plus"));
@@ -92,10 +129,15 @@ export function stepper(value, onChange, { min = 0, max = 50, label = "" } = {})
 
 export const field = (label, control) => h("label", { className: "field" }, h("span", null, label), control);
 export const radios = (legend, name, options, value, onChange, cls = "seg") =>
-  h("fieldset", null, h("legend", null, legend), h("div", { className: cls }, options.map(([v, l]) =>
+  h("fieldset", null, !!legend && h("legend", null, legend), h("div", { className: cls }, options.map(([v, l]) =>
     h("label", { className: "opt" }, h("input", { type: "radio", name, value: v, checked: v === value, onchange: () => onChange(v) }), l))));
 
-export const empty = (title, text, action) => h("div", { className: "empty" }, h("h2", null, title), h("p", null, text), action);
+export const empty = (title, text, action, art = "menu") => h("div", { className: "empty" }, pic(art, 112, "float"), h("h2", null, title), h("p", null, text), action);
+export const toggle = (label, on, onChange) => h("input", { type: "checkbox", role: "switch", className: "toggle", ariaLabel: label, checked: on, onchange: async (e) => {
+  const box = e.currentTarget;
+  box.disabled = true;
+  try { await onChange(box.checked); } catch (err) { box.checked = !box.checked; toast(err.message); } finally { box.disabled = false; }
+} });
 export const skeleton = (n = 4) => h("div", { className: "stack", ariaBusy: "true", ariaLabel: "Yuklanmoqda" }, Array.from({ length: n }, () => h("div", { className: "skel" })));
 
 const GOOD = ["confirmed", "done"], LOST = ["rejected", "cancelled", "no_show"];

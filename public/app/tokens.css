@@ -4,11 +4,11 @@
 :root {
   color-scheme: light;
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px;
-  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.15rem; --text-xl: 1.35rem; --text-2xl: 1.7rem;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.15rem; --text-xl: 1.35rem; --text-2xl: 1.7rem; --text-3xl: 2.1rem;
   --text-display: 1.7rem; --text-section: 1.35rem; --text-title: 1rem; --text-lead: 1rem;
-  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --dur-micro: 120ms; --dur-short: 220ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --dur-micro: 120ms; --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1); --dur-short: 220ms; --dur-long: 420ms; --dur-enter: 460ms;
   --container: 640px; --gutter: 16px;
-  --z-sticky: 200; --z-sticky-nav: 300; --z-toast: 500;
+  --z-raised: 10; --z-sticky: 200; --z-sticky-nav: 300; --z-toast: 500;
   --color-paper: #f4f7f0; --color-paper-2: #e6ede0; --color-paper-3: #d8e3cf; --color-paper-hi: #ffffff;
   --color-ink: #231302; --color-ink-2: #46351f; --color-muted: #655a49; --color-rule: #cfd8c6;
   --color-accent: #47703a; --color-accent-ink: #ffffff; --color-accent-soft: #dcebd1; --color-focus: #2f5a22;
@@ -16,6 +16,7 @@
   --glass: rgb(255 255 255 / 0.62); --glass-bar: rgb(255 255 255 / 0.55); --glass-solid: #fbfdf9;
   --glass-edge: rgb(255 255 255 / 0.95); --glass-line: rgb(71 112 58 / 0.18); --glass-low: rgb(71 112 58 / 0.12);
   --glass-shadow: 0 10px 30px -12px rgb(35 19 2 / 0.28);
+  --hero-1: #3f6a31; --hero-2: #2a4a1f; --hero-ink: #f6f9f1; --color-leaf: #5f9347; --color-knob: #fffdf8; --knob-shadow: 0 2px 6px rgb(35 19 2 / 0.3); --scrim: rgb(35 19 2 / 0.4);
   --btn-edge: rgb(255 255 255 / 0.35);
   --blob-1: #b9d8a4; --blob-2: #e8dcc0; --blob-3: #cfe6c0; --wreath: 0.3;
   --font-display: "Onest", ui-sans-serif, system-ui, sans-serif; --font-body: "Onest", ui-sans-serif, system-ui, sans-serif;
@@ -31,5 +32,6 @@
   --glass: rgb(42 55 35 / 0.6); --glass-bar: rgb(38 50 32 / 0.6); --glass-solid: #1d2718;
   --glass-edge: rgb(255 255 255 / 0.22); --glass-line: rgb(200 230 180 / 0.16); --glass-low: rgb(0 0 0 / 0.3);
   --glass-shadow: 0 12px 34px -12px rgb(0 0 0 / 0.7);
+  --hero-1: #3c6230; --hero-2: #22391a; --color-leaf: #8fbf73; --scrim: rgb(0 0 0 / 0.6);
   --blob-1: #2f4d22; --blob-2: #3b2c14; --blob-3: #26401b; --wreath: 0.22;
 }
