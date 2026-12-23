@@ -8,15 +8,29 @@
 :root { --tabs-h: 72px; --safe-b: max(env(safe-area-inset-bottom), var(--tg-safe-area-inset-bottom, 0px)); --safe-t: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)); }
 html { scroll-padding-top: 72px; }
 body { min-height: 100dvh; padding-top: var(--safe-t); }
-/* Orqa fon: logotip gulchambari va yumshoq dog'lar. Shisha panellar shuning ustida turadi. */
-.bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: radial-gradient(60% 40% at 8% 6%, var(--blob-1), transparent 70%), radial-gradient(55% 40% at 100% 38%, var(--blob-2), transparent 70%), radial-gradient(70% 45% at 20% 100%, var(--blob-3), transparent 70%), var(--color-paper); }
-.bg::before, .bg::after { content: ""; position: absolute; width: 420px; aspect-ratio: 560 / 532; background: url("./wreath.png") center / contain no-repeat; opacity: var(--wreath); }
+/* Orqa fon: logotip gulchambari va rangli dog'lar. Shisha shular ustida turgani uchun jonli ko'rinadi. */
+.bg { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: var(--color-paper); -webkit-mask: linear-gradient(transparent, black 120px); mask: linear-gradient(transparent, black 120px); }
+.bg i { position: absolute; width: 96vmax; height: 96vmax; max-width: 900px; max-height: 900px; border-radius: 50%; background: radial-gradient(closest-side, var(--blob), transparent); }
+.bg i:nth-child(1) { --blob: var(--blob-1); inset: -34vmax auto auto -44vmax; --go: translate(24vw, 30vh) scale(1.2); }
+.bg i:nth-child(2) { --blob: var(--blob-2); inset: 12vh -56vmax auto auto; --go: translate(-16vw, 22vh) scale(1.1); }
+.bg i:nth-child(3) { --blob: var(--blob-3); inset: auto auto -44vmax -26vmax; --go: translate(22vw, -26vh) scale(1.15); }
+/* Dog'lar faqat sahifa surilganda siljiydi: tinch turganda telefon shishani qayta-qayta chizmaydi. */
+@supports (animation-timeline: scroll()) { @media (prefers-reduced-motion: no-preference) { .bg i { animation: drift linear both; animation-timeline: scroll(root); } } }
+@keyframes drift { to { transform: var(--go); } }
+.bg::before, .bg::after { content: ""; position: absolute; z-index: 1; width: 420px; aspect-ratio: 560 / 532; background: url("./wreath.png") center / contain no-repeat; opacity: var(--wreath); }
 .bg::before { inset: 26% auto auto -190px; rotate: 24deg; }
 .bg::after { inset: auto -170px -60px auto; rotate: -30deg; }
-.glass { border: 1px solid var(--glass-line); background: var(--glass); box-shadow: inset 0 1px 0 var(--glass-edge), inset 0 -8px 16px -12px var(--glass-low), var(--glass-shadow); }
-.lens { background: linear-gradient(180deg, var(--glass-edge), transparent 38%), var(--glass-bar); background-blend-mode: soft-light; -webkit-backdrop-filter: blur(16px) saturate(1.7); backdrop-filter: blur(16px) saturate(1.7); }
+/* Shisha: orqasi ko'rinib turadi, chap yuqoridan yorug'lik tushadi, cheti nurni qaytaradi (::before). */
+.glass { position: relative; border: 1px solid var(--glass-line); background: linear-gradient(140deg, var(--gloss), transparent 34%, transparent 68%, var(--gloss-low)), var(--glass); box-shadow: inset 0 1px 1px var(--glass-edge), inset 0 -10px 20px -14px var(--glass-low), inset 0 0 22px -12px var(--glass-edge), var(--glass-shadow); }
+.glass:not(.food, .tile, .lens) { -webkit-backdrop-filter: blur(12px) saturate(1.8); backdrop-filter: blur(12px) saturate(1.8); }
+@property --turn { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+.glass::before { content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1.5px; pointer-events: none; background: conic-gradient(from calc(300deg + var(--turn)), var(--rim), var(--rim-low) 18%, transparent 32%, var(--rim-low) 46%, var(--rim) 54%, var(--rim-low) 68%, transparent 82%, var(--rim)); -webkit-mask: linear-gradient(black 0 0) content-box exclude, linear-gradient(black 0 0); mask: linear-gradient(black 0 0) content-box exclude, linear-gradient(black 0 0); }
+/* Sahifa surilganda chetidagi nur aylanadi; qo'llamaydigan telefonda nur joyida turadi. */
+@supports (animation-timeline: view()) { @media (prefers-reduced-motion: no-preference) { .view > .glass::before, .stack > .glass::before, .feed .glass::before, .foods > .glass::before { animation: turn linear both; animation-timeline: view(); } } }
+@keyframes turn { from { --turn: -70deg; } to { --turn: 110deg; } }
+.lens { background: linear-gradient(180deg, var(--glass-edge), transparent 38%), var(--glass-bar); background-blend-mode: soft-light; -webkit-backdrop-filter: blur(14px) saturate(2); backdrop-filter: blur(14px) saturate(2); }
 /* Chromium (Android) shisha chetida tasvirni sindiradi; boshqalarda oddiy xiralashtirish qoladi. */
-.refract .lens { backdrop-filter: url("#lens") blur(9px) saturate(1.7); }
+.refract .lens { backdrop-filter: url("#lens") blur(6px) saturate(2); }
 @media (prefers-reduced-transparency: reduce) { .glass, .lens, .refract .lens, .sheet { background: var(--glass-solid); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
 button { color: inherit; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
@@ -37,7 +51,7 @@ button { color: inherit; touch-action: manipulation; -webkit-tap-highlight-color
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-xs); min-height: 48px; padding: 0 var(--space-md); border: 1px solid var(--color-muted); border-radius: var(--radius-pill); background: var(--glass); font-weight: 500; cursor: pointer; text-decoration: none; transition: opacity var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out), scale var(--dur-short) var(--ease-out); }
 .btn:active { scale: 0.97; }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.btn.primary { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); box-shadow: inset 0 1px 0 var(--btn-edge), var(--glass-shadow); }
+.btn.primary { background: linear-gradient(180deg, var(--btn-gloss), transparent 46%), var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); box-shadow: inset 0 1px 1px var(--btn-edge), inset 0 -8px 12px -8px var(--btn-low), var(--glass-shadow); }
 .btn.quiet { border-color: var(--color-rule); }
 .btn.danger { border-color: var(--color-rule); color: var(--color-error); }
 .btn.block { width: 100%; }
@@ -442,3 +456,27 @@ fieldset { margin-inline: 0; padding: 0; border: 0; min-width: 0; }
 .held { scroll-snap-type: none; cursor: grabbing; user-select: none; }
 @media (hover: hover) and (pointer: fine) { .nudge:not([hidden]) { display: grid; } .strip { cursor: grab; } }
 .section h2 + .small { margin: calc(var(--space-xs) * -1) 0 var(--space-sm); }
+
+/* Kuchliroq shisha: tugma, maydon va suzuvchi qismlar */
+.btn:not(.primary, .onhero) { background: linear-gradient(180deg, var(--gloss), transparent 60%), var(--glass); box-shadow: inset 0 1px 1px var(--glass-edge), inset 0 -6px 10px -8px var(--glass-low); }
+.btn.onhero { box-shadow: inset 0 1px 1px var(--btn-edge), inset 0 -6px 10px -8px var(--btn-low); }
+.iconbtn.glass { background: linear-gradient(160deg, var(--gloss), transparent 60%), var(--glass); }
+.food > .iconbtn { -webkit-backdrop-filter: blur(10px) saturate(1.8); backdrop-filter: blur(10px) saturate(1.8); }
+.opt { box-shadow: inset 0 1px 1px var(--glass-edge); }
+.opt:has(:checked) { background: linear-gradient(180deg, var(--btn-gloss), transparent 46%), var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); box-shadow: inset 0 1px 1px var(--btn-edge), inset 0 -8px 12px -8px var(--btn-low); }
+.chip[aria-current="true"], .food .step.zero { background: linear-gradient(180deg, var(--btn-gloss), transparent 46%), var(--color-accent); box-shadow: inset 0 1px 1px var(--btn-edge), inset 0 -8px 12px -8px var(--btn-low); }
+.tabs .pill { background: linear-gradient(180deg, var(--gloss), transparent 60%), color-mix(in oklab, var(--color-accent-soft) 82%, transparent); box-shadow: inset 0 1px 1px var(--glass-edge), inset 0 -6px 10px -8px var(--glass-low); }
+.hero { position: relative; overflow: hidden; }
+.hero::after { content: ""; position: absolute; inset: -60% -20% auto 30%; height: 160%; border-radius: 50%; background: radial-gradient(closest-side, var(--btn-edge), transparent); opacity: 0.55; pointer-events: none; }
+
+/* Imzo */
+.sign { display: grid; justify-items: center; gap: var(--space-2xs); padding: var(--space-lg) var(--space-md); border-radius: var(--radius-card); text-align: center; }
+.view > .sign { margin-top: var(--space-xl); }
+.sign .mark { display: flex; align-items: center; justify-content: center; gap: var(--space-sm); }
+.sign strong { padding-block: 0.06em; background: linear-gradient(100deg, var(--sign-1) 0 28%, var(--sign-2) 40%, var(--sign-3) 50%, var(--sign-2) 60%, var(--sign-1) 72% 100%) 100% 0 / 280% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 2.25rem; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; white-space: nowrap; animation: glow 7s ease-in-out infinite; }
+.sign svg { flex: none; width: 34px; height: 50px; fill: var(--sign-2); stroke: var(--sign-2); stroke-width: 1.4; stroke-linecap: round; }
+.sign svg:last-child { scale: -1 1; }
+@keyframes glow { 0%, 25% { background-position: 100% 0; } 75%, 100% { background-position: 0 0; } }
+@media (max-width: 359px) { .sign strong { font-size: 1.8rem; } }
+@media (prefers-reduced-motion: reduce) { .sign strong { animation: none; } .sign strong { background-position: 50% 0; } }
+@media (prefers-reduced-transparency: reduce) { .btn:not(.primary), .iconbtn.glass, .mapcard { background: var(--glass-solid); } .glass:not(.lens) { -webkit-backdrop-filter: none; backdrop-filter: none; } }

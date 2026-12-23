@@ -59,6 +59,22 @@ export function dragRows() {
   addEventListener("dragstart", (e) => { if (row) e.preventDefault(); });
 }
 
+/** Sahifa pastidagi imzo: ikki tomonida barg shoxchasi. */
+export function signature() {
+  const sprig = () => {
+    const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), add = (d, turn, x, y) => {
+      const p = document.createElementNS(NS, "path");
+      p.setAttribute("d", d); if (turn != null) p.setAttribute("transform", `translate(${x} ${y}) rotate(${turn})`); else p.setAttribute("fill", "none");
+      s.append(p);
+    };
+    s.setAttribute("viewBox", "0 0 34 50"); s.setAttribute("aria-hidden", "true");
+    add("M30 47C14 42 6 26 13 4");
+    for (const [x, y, t] of [[13, 5, 8], [10.500, 15, -48], [10.500, 17, 50], [11.500, 26, -62], [12.500, 28, 38], [16.500, 36, -76], [18, 38, 24]]) add("M0 0C-4.500-3.500-4-9 0-12C4-9 4.500-3.500 0 0Z", t, x, y);
+    return s;
+  };
+  return h("footer", { className: "sign glass" }, h("span", { className: "small muted" }, "Designed and created by"), h("span", { className: "mark" }, sprig(), h("strong", null, "711 GROUP"), sprig()));
+}
+
 /** 3D ikonka (public/app/icons). */
 export const pic = (name, size, cls = "") => h("img", { className: `pic3d ${cls}`, src: `./icons/${name}.webp`, alt: "", width: size, height: size });
 

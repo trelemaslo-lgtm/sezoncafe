@@ -2,7 +2,7 @@ import { adminScreen } from "./admin.js";
 import { preview } from "./map.js";
 import { postsScreen } from "./posts.js";
 import { pinScreen, profileScreen } from "./profile.js";
-import { api, ask, badges, billLines, button, calm, celebrate, dragRows, empty, field, fly, h, icon, inTelegram, money, pic, place, pop, radios, receipt, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
+import { api, ask, badges, billLines, button, calm, celebrate, dragRows, empty, field, fly, h, icon, inTelegram, money, pic, place, pop, radios, receipt, signature, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view");
@@ -127,7 +127,7 @@ export async function render(keepScroll = false) {
   }
   clearTimeout(wait);
   if (mine !== turn) return;
-  view.replaceChildren(...nodes.flat().filter(Boolean));
+  view.replaceChildren(...nodes.flat().filter(Boolean), ...(back ? [] : [signature()]));
   const chip = view.querySelector('.chips [aria-current="true"]');
   if (chip) chip.parentElement.scrollLeft = chip.offsetLeft - 16;
   const now = spot([name, ...rest]);
