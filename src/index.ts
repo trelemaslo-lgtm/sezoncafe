@@ -1,4 +1,5 @@
 import type { Update } from "grammy/types";
+import { serveApp } from "./assets";
 import { cleanToken, type Env, webhookSecret } from "./cafe";
 
 export { Cafe } from "./cafe";
@@ -46,6 +47,8 @@ export default {
       if (!bytes) return new Response("not found", { status: 404 });
       return new Response(bytes, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=2592000, immutable", "x-content-type-options": "nosniff" } });
     }
+    if (url.pathname === "/app") return Response.redirect(`${url.origin}/app/`, 301);
+    if (url.pathname.startsWith("/app/") && (req.method === "GET" || req.method === "HEAD")) return serveApp(url.pathname.slice(5), req);
     if (url.pathname === "/setup" && req.method === "GET") {
       if (!env.BOT_TOKEN) return page("BOT_TOKEN hali kiritilmagan.", 503);
       try {

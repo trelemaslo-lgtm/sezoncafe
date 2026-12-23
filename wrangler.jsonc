@@ -4,7 +4,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
-  "assets": { "directory": "./public" },
+  // Mini App fayllari Worker ichiga qo'shiladi (src/assets.ts).
+  "rules": [{ "type": "Data", "globs": ["**/public/app/**"], "fallthrough": false }],
   "vars": { "APP_URL": "https://sezoncafe-bot.cardoyin.workers.dev/app/" },
   "durable_objects": { "bindings": [{ "name": "CAFE", "class_name": "Cafe" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Cafe"] }]

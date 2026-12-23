@@ -266,6 +266,17 @@ describe("worker", () => {
     expect((await post(await webhookSecret("1:test"))).status).toBe(200);
     expect((await fetcher.fetch("https://x/")).status).toBe(200);
   });
+  it("Mini App fayllarini beradi, begona yo'llarni emas", async () => {
+    for (const [f, type] of [["", "text/html"], ["app.js", "text/javascript"], ["logo.png", "image/png"]]) {
+      const r = await fetcher.fetch(`https://x/app/${f}`);
+      expect(r.status).toBe(200);
+      expect(r.headers.get("content-type")).toContain(type);
+      expect((await r.arrayBuffer()).byteLength).toBeGreaterThan(500);
+      expect((await fetcher.fetch(`https://x/app/${f}`, { headers: { "if-none-match": r.headers.get("etag")! } })).status).toBe(304);
+    }
+    expect((await fetcher.fetch("https://x/app/constructor")).status).toBe(404);
+    expect((await fetcher.fetch("https://x/api/boot", { method: "POST", body: "{}" })).status).toBe(401);
+  });
   it("tokenga o'xshamaydigan qiymatni /setup tushuntiradi", async () => {
     const r = await fetcher.fetch("https://x/setup");
     expect(r.status).toBe(502);

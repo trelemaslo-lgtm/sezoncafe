@@ -1,0 +1,58 @@
+// Mini App fayllari. public/app ga yangi fayl qo'shsangiz, shu yerga ham yozing.
+// @ts-expect-error: fayl kod emas, bayt sifatida olinadi
+import f0 from "../public/app/admin.js";
+import f1 from "../public/app/app.css";
+// @ts-expect-error: fayl kod emas, bayt sifatida olinadi
+import f2 from "../public/app/app.js";
+import f3 from "../public/app/base.css";
+import f4 from "../public/app/fonts/onest-cyrillic-wght-normal.woff2";
+import f5 from "../public/app/fonts/onest-latin-wght-normal.woff2";
+import f6 from "../public/app/index.html";
+// @ts-expect-error: fayl kod emas, bayt sifatida olinadi
+import f7 from "../public/app/lib.js";
+import f8 from "../public/app/logo-dark.png";
+import f9 from "../public/app/logo.png";
+import f10 from "../public/app/tokens.css";
+import f11 from "../public/app/wreath.png";
+
+const TYPES: Record<string, string> = {
+  html: "text/html; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  png: "image/png",
+  woff2: "font/woff2",
+};
+const FILES: Record<string, ArrayBuffer> = {
+  "admin.js": f0,
+  "app.css": f1,
+  "app.js": f2,
+  "base.css": f3,
+  "fonts/onest-cyrillic-wght-normal.woff2": f4,
+  "fonts/onest-latin-wght-normal.woff2": f5,
+  "index.html": f6,
+  "lib.js": f7,
+  "logo-dark.png": f8,
+  "logo.png": f9,
+  "tokens.css": f10,
+  "wreath.png": f11,
+};
+const etags = new Map<string, string>();
+
+export async function serveApp(path: string, req: Request): Promise<Response> {
+  const name = path || "index.html";
+  const body = Object.hasOwn(FILES, name) ? FILES[name] : undefined;
+  if (!body) return new Response("not found", { status: 404 });
+  let etag = etags.get(name);
+  if (!etag) {
+    const h = new Uint8Array(await crypto.subtle.digest("SHA-256", body));
+    etag = `"${[...h.slice(0, 12)].map((b) => b.toString(16).padStart(2, "0")).join("")}"`;
+    etags.set(name, etag);
+  }
+  const ext = name.split(".").pop()!;
+  const headers = {
+    etag, "content-type": TYPES[ext]!, "x-content-type-options": "nosniff",
+    "cache-control": ext === "woff2" ? "public, max-age=2592000" : "no-cache",
+  };
+  const seen = req.headers.get("if-none-match")?.replace(/^W\//, "");
+  return seen === etag ? new Response(null, { status: 304, headers }) : new Response(body, { headers });
+}
