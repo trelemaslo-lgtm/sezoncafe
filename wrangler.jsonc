@@ -4,6 +4,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
+  "assets": { "directory": "./public" },
+  "vars": { "APP_URL": "https://sezoncafe-bot.cardoyin.workers.dev/app/" },
   "durable_objects": { "bindings": [{ "name": "CAFE", "class_name": "Cafe" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Cafe"] }]
   // Maxfiy qiymatlar hech qachon shu yerga yozilmaydi: BOT_TOKEN va SETUP_CODE Cloudflare'da "Secret" sifatida saqlanadi.

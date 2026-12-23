@@ -1,11 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
-import { Bot, GrammyError } from "grammy";
+import { type Api, Bot, GrammyError, InlineKeyboard } from "grammy";
 import type { Update } from "grammy/types";
 import { adminHandlers } from "./admin";
+import { ApiError, createApi, verifyInitData } from "./api";
 import { customerHandlers } from "./customer";
-import { esc } from "./format";
+import { bookingText, esc, parsePhone } from "./format";
 import { Store } from "./store";
-import { B, type Ctx, HTML, mainKeyboard } from "./ui";
+import { B, type Ctx, HTML, mainKeyboard, notify } from "./ui";
 
 type UserFromGetMe = Bot["botInfo"];
 
@@ -13,6 +14,8 @@ export interface Env {
   CAFE: DurableObjectNamespace<Cafe>;
   BOT_TOKEN: string;
   SETUP_CODE: string;
+  /** Mini App manzili, masalan https://sezoncafe-bot.example.workers.dev/app/ */
+  APP_URL: string;
 }
 
 export const cleanToken = (t: string | undefined) => (t ?? "").trim();
@@ -22,7 +25,7 @@ export async function webhookSecret(token: string): Promise<string> {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function createBot(token: string, setupCode: string, store: Store, botInfo?: UserFromGetMe): Bot<Ctx> {
+export function createBot(token: string, setupCode: string, appUrl: string, store: Store, botInfo?: UserFromGetMe): Bot<Ctx> {
   const root = new Bot<Ctx>(token, { botInfo });
   root.catch((e) => { throw e.error; });
 
@@ -50,6 +53,9 @@ export function createBot(token: string, setupCode: string, store: Store, botInf
   const start = async (ctx: Ctx, text?: string) => {
     await ctx.reply(text ?? `Assalomu alaykum! <b>${esc(store.settings().name)}</b> botiga xush kelibsiz.\n\nTaom buyurtma qiling yoki joy bron qiling 👇`,
       { ...HTML, reply_markup: mainKeyboard(store, ctx.from!.id) });
+    // Pastdagi klaviaturadan ochilgan ilova initData olmaydi, shuning uchun tugma xabar ichida.
+    if (!text || store.isAdmin(ctx.from!.id))
+      await ctx.reply("Menyu, savat va bron bitta ilovada:", { reply_markup: new InlineKeyboard().webApp("📱 Ilovani ochish", appUrl) });
   };
   root.command("start", async (ctx) => {
     const arg = String(ctx.match ?? "");
@@ -71,12 +77,28 @@ export function createBot(token: string, setupCode: string, store: Store, botInf
 
   root.on("message", async (ctx) => {
     const s = store.state(ctx.from.id);
+    // Mini App'dagi «raqamni yuborish» kontaktni shu chatga yuboradi.
+    const contact = ctx.message.contact;
+    if (contact?.user_id === ctx.from.id) {
+      const phone = parsePhone(contact.phone_number);
+      if (phone) store.setPhone(ctx.from.id, phone);
+      if (!s) return;
+    }
     if (s?.k === "order") await customer.onOrder(ctx, s);
     else if (s?.k === "book") await customer.onBook(ctx, s);
     else if (s?.k === "adm" && store.isAdmin(ctx.from.id)) await admin.onInput(ctx, s);
     else await start(ctx, "Quyidagi tugmalardan birini tanlang 👇");
   });
   return root;
+}
+
+/** Bron eslatmalari va ommaviy xabarning navbatdagi bo'lagi. */
+export async function runJobs(api: Api, store: Store) {
+  for (const b of store.takeReminders()) await notify(api, b.user_id, `⏰ Eslatma: bugun broningiz bor.\n\n${bookingText(b, false)}`);
+  const part = store.takeBroadcast(20);
+  if (!part) return;
+  const ok = await Promise.all(part.users.map((u) => notify(api, u, esc(part.text))));
+  store.broadcastSent(part.id, ok.filter(Boolean).length);
 }
 
 /** Bitta restoran = bitta obyekt: ma'lumotlar bazasi va bot mantig'i shu yerda. */
@@ -90,7 +112,7 @@ export class Cafe extends DurableObject<Env> {
     if (!this.bot) {
       const saved = await this.ctx.storage.get<{ token: string; me: UserFromGetMe }>("me");
       const hash = await webhookSecret(this.token);
-      const bot = createBot(this.token, this.env.SETUP_CODE, this.store, saved?.token === hash ? saved.me : undefined);
+      const bot = createBot(this.token, this.env.SETUP_CODE, this.env.APP_URL, this.store, saved?.token === hash ? saved.me : undefined);
       if (!bot.isInited()) {
         await bot.init();
         await this.ctx.storage.put("me", { token: hash, me: bot.botInfo });
@@ -102,6 +124,45 @@ export class Cafe extends DurableObject<Env> {
 
   async handle(update: Update) {
     await (await this.ready()).handleUpdate(update);
+    await this.schedule();
+  }
+
+  private async schedule() {
+    const t = this.store.nextJob();
+    if (t === null) return;
+    const cur = await this.ctx.storage.getAlarm();
+    if (cur === null || cur > t) await this.ctx.storage.setAlarm(t);
+  }
+
+  async alarm() {
+    await runJobs((await this.ready()).api, this.store);
+    await this.schedule();
+  }
+
+  /** Mini App so'rovi. Xato matni foydalanuvchiga ko'rsatiladi. */
+  async api(initData: string, method: string, args: Record<string, unknown> | Uint8Array): Promise<{ status: number; body: string }> {
+    const fail = (status: number, error: string) => ({ status, body: JSON.stringify({ error }) });
+    const user = await verifyInitData(initData, this.token, Date.now());
+    if (!user) return fail(401, "Seans tugadi. Ilovani yopib, botdan qayta oching.");
+    try {
+      const api = createApi(this.store, (await this.ready()).api);
+      const data = args instanceof Uint8Array ? await api.uploadPhoto(user.id, Number(method), args) : await api.call(user, method, args);
+      await this.schedule();
+      return { status: 200, body: JSON.stringify({ data: data ?? null }) };
+    } catch (e) {
+      if (e instanceof ApiError) return fail(e.status, e.message);
+      console.error("api failed", method, e);
+      return fail(500, "Xatolik yuz berdi, qayta urinib ko'ring.");
+    }
+  }
+
+  /** Taom rasmini Telegram'dan oladi. Manzilda token bor, shuning uchun mijozga faqat baytlar beriladi. */
+  async photo(itemId: number): Promise<ArrayBuffer | null> {
+    const id = this.store.item(itemId)?.photo;
+    if (!id) return null;
+    const f = await (await this.ready()).api.getFile(id);
+    const r = await fetch(`https://api.telegram.org/file/bot${this.token}/${f.file_path}`);
+    return r.ok ? r.arrayBuffer() : null;
   }
 
   /** Telegram'ga webhook manzilini bildiradi. Qayta chaqirish xavfsiz. */
@@ -120,6 +181,7 @@ export class Cafe extends DurableObject<Env> {
       secret_token: await webhookSecret(this.token), allowed_updates: ["message", "callback_query"],
     });
     await bot.api.setMyCommands([{ command: "start", description: "Bosh menyu" }]);
+    await bot.api.setChatMenuButton({ menu_button: { type: "web_app", text: "Ilova", web_app: { url: this.env.APP_URL } } });
     return { username: bot.botInfo.username ?? "", hasOwner: this.store.hasOwner() };
   }
 }

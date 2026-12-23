@@ -1,7 +1,8 @@
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { type Cafe, createBot, type Env, webhookSecret } from "../src/cafe";
+import { signInitData, createApi, verifyInitData } from "../src/api";
+import { type Cafe, createBot, type Env, runJobs, webhookSecret } from "../src/cafe";
 import { parseMoney, parsePhone } from "../src/format";
 import { Store } from "../src/store";
 import { bookingSlots, dayLabel, dayStart, fmtDateTime, isOpenAt } from "../src/time";
@@ -23,7 +24,7 @@ class Sim {
   private n = 1;
   constructor(storage: DurableObjectStorage) {
     this.store = new Store(storage, () => this.now);
-    this.bot = createBot("1:test", "s3cret", this.store, { id: 9, is_bot: true, first_name: "Bot", username: "testbot" } as any);
+    this.bot = createBot("1:test", "s3cret", "https://x/app/", this.store, { id: 9, is_bot: true, first_name: "Bot", username: "testbot" } as any);
     this.bot.api.config.use((async (_p: any, method: string, payload: any) => {
       this.calls.push({ method, ...payload });
       return { ok: true, result: { message_id: this.n++, date: 0, chat: { id: payload.chat_id, type: "private" } } };
@@ -270,4 +271,96 @@ describe("worker", () => {
     expect(r.status).toBe(502);
     expect(await r.text()).toContain("tokenga o'xshamaydi");
   });
+});
+
+describe("mini app", () => {
+  const api = (s: Sim) => createApi(s.store, s.bot.api);
+  const user = (id: number) => ({ id, name: `U${id}` });
+  const order = (extra: object = {}) => ({ key: "key-00001", type: "delivery", pay: "cash", phone: "901234567", address: "Chilonzor 5", comment: "", lines: [{ item: 1, qty: 2 }], total: 75000, ...extra });
+  const err = (p: Promise<unknown>) => p.then(() => "ok", (e) => e.message as string);
+
+  it("faqat Telegram imzolagan va yangi initData o'tadi", async () => {
+    const p = new URLSearchParams({ auth_date: String(NOON / 1000), user: JSON.stringify({ id: 5, first_name: "Ann" }), signature: "x" });
+    p.set("hash", await signInitData(p, "1:test"));
+    expect(await verifyInitData(p.toString(), "1:test", NOON)).toEqual({ id: 5, name: "Ann" });
+    expect(await verifyInitData(p.toString(), "2:other", NOON)).toBeNull();
+    expect(await verifyInitData(p.toString(), "1:test", NOON + 25 * 3600_000)).toBeNull();
+    p.set("user", JSON.stringify({ id: 1, first_name: "Ann" }));
+    expect(await verifyInitData(p.toString(), "1:test", NOON)).toBeNull();
+  });
+  it("mijoz admin metodlarini, admin egalik metodlarini chaqira olmaydi", () => withSim(async (s) => {
+    await seeded(s);
+    s.store.useInvite(BOB, (s.store.touchUser(BOB, "Bob"), s.store.createInvite("admin")));
+    for (const m of ["a.orders", "a.saveSettings", "constructor", "toString"]) expect(await err(api(s).call(user(ANN), m, {}))).toContain("Ruxsat");
+    for (const m of ["a.invite", "a.broadcast", "a.removeAdmin"]) expect(await err(api(s).call(user(BOB), m, {}))).toContain("Ruxsat");
+    expect(await api(s).call(user(BOB), "a.orders", {})).toEqual([]);
+  }));
+  it("buyurtma: takroriy so'rov bitta yozuv, narx farqi va stop-list rad etiladi", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    expect(await err(a.call(user(ANN), "order", order({ total: 1 })))).toContain("Narx o'zgardi");
+    const [x, y] = await Promise.all([a.call(user(ANN), "order", order()), a.call(user(ANN), "order", order())]) as any[];
+    expect(x.id).toBe(y.id);
+    expect(s.store.activeOrders()).toHaveLength(1);
+    expect(s.to(OWNER)).toContain("Chilonzor 5");
+    s.store.toggleItem(1);
+    expect(await err(a.call(user(ANN), "order", order({ key: "key-00002" })))).not.toBe("ok");
+    expect(await err(a.call(user(ANN), "order", order({ key: "key-00003", lines: [{ item: 1, qty: -5 }] })))).toBe("Noto'g'ri qiymat");
+  }));
+  it("promokod bir mijozga bir marta, chegirma hisoblanadi", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    await a.call(user(OWNER), "a.addPromo", { code: "sezon10", percent: 10, min_order: 50000 });
+    await a.call(user(ANN), "order", order({ promo: "SEZON10", total: 69000 }));
+    expect(s.store.order(1)).toMatchObject({ discount: 6000, promo: "SEZON10", total: 69000 });
+    expect(await err(a.call(user(ANN), "order", order({ key: "key-00002", promo: "SEZON10", total: 69000 })))).toContain("Promokod");
+    s.store.moveOrder(1, "rejected");
+    expect(await err(a.call(user(ANN), "promo", { code: "SEZON10" }))).toBe("ok");
+  }));
+  it("vaqtga buyurtma, mashhurlar, manzillar, baho", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    const due = s.store.dueSlots();
+    expect(fmtDateTime(due[0]!)).toBe("23.12 15:00");
+    expect(await err(a.call(user(ANN), "order", order({ due: due[0]! + 1 })))).toContain("vaqt");
+    await a.call(user(ANN), "order", order({ due: due[0] }));
+    expect(s.to(OWNER)).toContain("23.12 15:00");
+    const boot = await a.call(user(ANN), "boot", {}) as any;
+    expect(boot).toMatchObject({ popular: [1], addresses: ["Chilonzor 5"], phone: "+998901234567", admin: false });
+    expect(await err(a.call(user(ANN), "review", { id: 1, stars: 5 }))).not.toBe("ok");
+    for (const st of ["accepted", "cooking", "delivering", "done"]) await a.call(user(OWNER), "a.moveOrder", { id: 1, status: st });
+    expect(await err(a.call(user(BOB), "review", { id: 1, stars: 5 }))).not.toBe("ok");
+    await a.call(user(ANN), "review", { id: 1, stars: 5, text: "Zo'r" });
+    expect(await err(a.call(user(ANN), "review", { id: 1, stars: 1 }))).not.toBe("ok");
+    expect(await a.call(user(OWNER), "a.reviews", {})).toMatchObject({ n: 1, avg: 5 });
+    expect(await a.call(user(OWNER), "a.history", { q: "9012345" })).toHaveLength(1);
+    expect(await a.call(user(OWNER), "a.history", { q: "yoq" })).toHaveLength(0);
+  }));
+  it("bron va bir martalik eslatma", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    const at = s.store.bookDays()[0]!.slots.find((t) => fmtDateTime(t).endsWith("19:00"))!;
+    const req = { key: "book-0001", at, guests: 4, phone: "901234567", comment: "" };
+    await a.call(user(ANN), "book", req); await a.call(user(ANN), "book", req);
+    expect(s.store.activeBookings()).toHaveLength(1);
+    expect(await err(a.call(user(ANN), "book", { ...req, key: "book-0002", at: at + 1 }))).toContain("vaqt");
+    await a.call(user(OWNER), "a.confirmBooking", { id: 1, table: 1 });
+    expect(s.store.nextJob()).toBe(at - 2 * 3600_000);
+    s.now = at - 2 * 3600_000; s.calls = [];
+    await runJobs(s.bot.api, s.store); await runJobs(s.bot.api, s.store);
+    expect(s.calls.filter((c) => c.chat_id === ANN)).toHaveLength(1);
+    expect(s.store.nextJob()).toBeNull();
+  }));
+  it("ommaviy xabar hammaga bir martadan boradi", () => withSim(async (s) => {
+    await seeded(s);
+    for (let i = 100; i < 145; i++) s.store.touchUser(i, "M");
+    const a = api(s);
+    await a.call(user(OWNER), "a.broadcast", { text: "Chegirma <b>" });
+    expect(await err(a.call(user(OWNER), "a.broadcast", { text: "Yana" }))).not.toBe("ok");
+    s.calls = [];
+    for (let i = 0; i < 5; i++) await runJobs(s.bot.api, s.store);
+    expect(new Set(s.calls.map((c) => c.chat_id)).size).toBe(46);
+    expect(s.calls).toHaveLength(46);
+    expect(s.store.broadcasts()[0]).toMatchObject({ sent: 46, done: 1 });
+  }));
 });

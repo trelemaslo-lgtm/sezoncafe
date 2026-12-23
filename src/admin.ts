@@ -1,4 +1,4 @@
-import { type Bot, InlineKeyboard } from "grammy";
+import { type Api, type Bot, InlineKeyboard } from "grammy";
 import { BOOKING_STATUS, bookingText, esc, money, ORDER_STATUS, orderText, parseMoney } from "./format";
 import {
   type AdminState, type Booking, type BookingStatus, nextBookingStatuses, nextOrderStatuses, type Order, type OrderStatus,
@@ -7,11 +7,11 @@ import {
 import { DAY, dayStart, fmtDateTime, parseHHMM } from "./time";
 import { B, type Ctx, HTML, mainKeyboard, notify, show } from "./ui";
 
-const ORDER_ACTION: Record<OrderStatus, string> = {
+export const ORDER_ACTION: Record<OrderStatus, string> = {
   new: "", accepted: "✅ Qabul qilish", cooking: "👨‍🍳 Tayyorlash", delivering: "🛵 Yo'lga chiqdi", ready: "🛍 Tayyor",
   done: "🏁 Yakunlash", rejected: "❌ Rad etish", cancelled: "🚫 Bekor qilish",
 };
-const BOOKING_ACTION: Record<BookingStatus, string> = {
+export const BOOKING_ACTION: Record<BookingStatus, string> = {
   new: "", confirmed: "✅ Tasdiqlash", rejected: "❌ Rad etish", done: "🏁 Keldi", no_show: "👻 Kelmadi", cancelled: "🚫 Bekor qilish",
 };
 
@@ -27,12 +27,38 @@ export function bookingAdminKeyboard(b: Booking) {
 }
 
 type Kind = "text" | "money" | "time" | "minutes";
-const SETTINGS: [SettingKey, string, Kind][] = [
+export const SETTINGS: [SettingKey, string, Kind][] = [
   ["name", "Nomi", "text"], ["phone", "Telefon", "text"], ["address", "Manzil", "text"],
   ["open_time", "Ochilish", "time"], ["close_time", "Yopilish", "time"],
   ["delivery_fee", "Yetkazish narxi", "money"], ["free_from", "Bepul yetkazish (summadan)", "money"],
   ["min_order", "Eng kam buyurtma", "money"], ["booking_minutes", "Bron davomiyligi (daqiqa)", "minutes"], ["card", "Karta raqami", "text"],
 ];
+
+/** Sozlama qiymatini tekshirib, saqlanadigan ko'rinishga keltiradi; noto'g'ri bo'lsa null. */
+export function parseSetting(key: string, text: string): string | null {
+  const kind = SETTINGS.find(([k]) => k === key)?.[2];
+  switch (kind) {
+    case "text": return text.length <= 200 ? text : null;
+    case "money": return parseMoney(text)?.toString() ?? null;
+    case "time": return parseHHMM(text);
+    case "minutes": return /^\d{2,3}$/.test(text) && Number(text) >= 30 && Number(text) <= 600 ? String(Number(text)) : null;
+    default: return null;
+  }
+}
+
+const contactLine = (store: Store) => {
+  const phone = store.settings().phone;
+  return phone ? `\nSavollar uchun: ${esc(phone)}` : "";
+};
+/** Mijozga buyurtma holati haqida xabar. */
+export const notifyOrder = (api: Api, store: Store, o: Order) =>
+  notify(api, o.user_id, `Buyurtma №${o.id}: <b>${ORDER_STATUS[o.status]}</b>${o.status === "rejected" || o.status === "cancelled" ? contactLine(store) : ""}${o.status === "done" ? "\nIlovadagi «Buyurtmalar» bo'limida baholab qo'ysangiz, xursand bo'lamiz." : ""}`);
+/** Mijozga bron holati haqida xabar (keldi/kelmadi haqida yozilmaydi). */
+export async function notifyBooking(api: Api, store: Store, b: Booking) {
+  if (b.status === "confirmed") await notify(api, b.user_id, `Broningiz tasdiqlandi, kutib qolamiz!\n\n${bookingText(b, false)}`);
+  if (b.status === "rejected" || b.status === "cancelled")
+    await notify(api, b.user_id, `Bron №${b.id} (${fmtDateTime(b.starts_at)}): <b>${BOOKING_STATUS[b.status]}</b>${contactLine(store)}`);
+}
 
 export function adminHandlers(bot: Bot<Ctx>, store: Store) {
   const api = bot.api;
@@ -78,10 +104,7 @@ export function adminHandlers(bot: Bot<Ctx>, store: Store) {
     const o = store.moveOrder(id, ctx.match[2] as OrderStatus);
     if (!o) ctx.toast = "Holat allaqachon o'zgargan";
     await orderView(ctx, id);
-    if (!o) return;
-    const phone = store.settings().phone;
-    const lost = o.status === "rejected" || o.status === "cancelled";
-    await notify(api, o.user_id, `Buyurtma №${o.id}: <b>${ORDER_STATUS[o.status]}</b>${lost && phone ? `\nSavollar uchun: ${esc(phone)}` : ""}`);
+    if (o) await notifyOrder(api, store, o);
   });
 
   // --- Bronlar ---
@@ -113,17 +136,14 @@ export function adminHandlers(bot: Bot<Ctx>, store: Store) {
     if (b === "taken") { ctx.toast = "Bu stol band bo'lib qoldi, boshqasini tanlang"; return pickTable(ctx, id); }
     if (!b) ctx.toast = "Holat allaqachon o'zgargan";
     await bookingView(ctx, id);
-    if (b) await notify(api, b.user_id, `Broningiz tasdiqlandi, kutib qolamiz!\n\n${bookingText(b, false)}`);
+    if (b) await notifyBooking(api, store, b);
   });
   admin.callbackQuery(/^a:bs:(\d+):(done|no_show|rejected|cancelled)$/, async (ctx) => {
     const id = Number(ctx.match[1]);
     const b = store.moveBooking(id, ctx.match[2] as "done" | "no_show" | "rejected" | "cancelled");
     if (!b) ctx.toast = "Holat allaqachon o'zgargan";
     await bookingView(ctx, id);
-    if (b?.status === "rejected" || b?.status === "cancelled") {
-      const phone = store.settings().phone;
-      await notify(api, b.user_id, `Bron №${b.id} (${fmtDateTime(b.starts_at)}): <b>${BOOKING_STATUS[b.status]}</b>${phone ? `\nSavollar uchun: ${esc(phone)}` : ""}`);
-    }
+    if (b) await notifyBooking(api, store, b);
   });
 
   // --- Menyu ---
@@ -278,13 +298,10 @@ export function adminHandlers(bot: Bot<Ctx>, store: Store) {
     const NAME = "Nom 1–60 belgi bo'lsin, qaytadan yozing:";
 
     if (s.field.startsWith("set.")) {
-      const [key, , kind] = SETTINGS.find(([k]) => `set.${k}` === s.field)!;
-      let v: string | null = text && text.length <= 200 ? text : null;
-      if (kind === "money") v = parseMoney(text)?.toString() ?? null;
-      if (kind === "time") v = parseHHMM(text);
-      if (kind === "minutes") v = /^\d{2,3}$/.test(text) && Number(text) >= 30 && Number(text) <= 600 ? String(Number(text)) : null;
+      const key = s.field.slice(4);
+      const v = text ? parseSetting(key, text) : null;
       if (v === null) return bad("Qiymat noto'g'ri, qaytadan yozing:");
-      store.setSetting(key, v);
+      store.setSetting(key as SettingKey, v);
       done();
       return settingsView(ctx);
     }

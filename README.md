@@ -8,12 +8,14 @@ Restoran uchun Telegram bot: menyu, savat, yetkazib berish yoki olib ketish, joy
 
 **Admin** (`/admin` yoki «🛠 Admin» tugmasi): buyurtma va bronlarni qabul qilish, bo'lim va taomlar (narx, tavsif, rasm, stop-list), stollar, sozlamalar (ish vaqti, yetkazish narxi, eng kam buyurtma, karta), hisobot, qabulni yoqish/o'chirish, boshqa adminlarni taklif qilish.
 
+**Mini App** (`/app/`): yuqoridagilarning hammasi ilova ko'rinishida, qo'shimcha: qidiruv, sevimlilar, promokod, belgilangan vaqtga buyurtma, buyurtmani takrorlash, bosqichlarni kuzatish, baho va fikr. Admin uchun: buyurtmalar tarixi, promokodlar, baholar, kunlik tushum, ommaviy xabar (faqat egasi). Bron eslatmasi 2 soat oldin o'zi boradi.
+
 ## Ishga tushirish (Cloudflare Workers)
 
 1. [@BotFather](https://t.me/BotFather) da bot oching va tokenni oling.
 2. `npm install`, keyin `npm run deploy`.
 3. `npx wrangler secret put BOT_TOKEN` va `npx wrangler secret put SETUP_CODE` (o'zingiz o'ylab topgan uzun kod: faqat harf va raqam, 60 belgigacha).
-4. Brauzerda `https://<worker manzili>/setup` ni oching: bot Telegram'ga ulanadi.
+4. `wrangler.jsonc` dagi `APP_URL` ni o'z manzilingizga almashtiring. Brauzerda `https://<worker manzili>/setup` ni oching: bot Telegram'ga ulanadi.
 5. `https://t.me/<bot>?start=own_<SETUP_CODE>` havolasini oching: siz bot egasi bo'lasiz. Kod faqat birinchi marta ishlaydi.
 
 Token va kodni repozitoriyga yozmang, u ochiq.
@@ -22,6 +24,7 @@ Token va kodni repozitoriyga yozmang, u ochiq.
 
 - `src/store.ts`: ma'lumotlar bazasi (Durable Object SQLite) va biznes qoidalari. Telegram'ga bog'liq emas, keyingi xodimlar sahifasi ham shundan foydalanadi (`staff` roli bazada tayyor).
 - `src/customer.ts`, `src/admin.ts`: bot ekranlari.
+- `public/app/`: Mini App (oddiy JavaScript, yig'ish bosqichisiz). `src/api.ts`: uning serveri, har so'rovda Telegram imzosini tekshiradi.
 - `src/cafe.ts`, `src/index.ts`: botni yig'ish, webhook va `/setup`.
 
 Tekshirish: `npm test` va `npm run typecheck`.

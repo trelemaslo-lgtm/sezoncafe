@@ -26,6 +26,26 @@ export default {
       try { await cafe.handle((await req.json()) as Update); } catch (e) { console.error("webhook", e); }
       return new Response("ok");
     }
+    if (url.pathname.startsWith("/api/") && req.method === "POST") {
+      const method = url.pathname.slice(5);
+      const initData = req.headers.get("x-init-data") ?? "";
+      const upload = method.startsWith("photo/");
+      const raw = await req.arrayBuffer();
+      if (raw.byteLength > (upload ? 5_000_000 : 50_000)) return Response.json({ error: "Fayl juda katta" }, { status: 413 });
+      let args: Record<string, unknown> | Uint8Array = new Uint8Array(raw);
+      if (!upload) {
+        try { args = JSON.parse(new TextDecoder().decode(raw)); } catch { args = {}; }
+        if (typeof args !== "object" || args === null || Array.isArray(args)) args = {};
+      }
+      const r = await cafe.api(initData, upload ? method.slice(6) : method, args);
+      return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    }
+    const photo = /^\/photo\/(\d{1,10})$/.exec(url.pathname);
+    if (photo && req.method === "GET") {
+      const bytes = await cafe.photo(Number(photo[1])).catch((e) => { console.error("photo", e); return null; });
+      if (!bytes) return new Response("not found", { status: 404 });
+      return new Response(bytes, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=2592000, immutable", "x-content-type-options": "nosniff" } });
+    }
     if (url.pathname === "/setup" && req.method === "GET") {
       if (!env.BOT_TOKEN) return page("BOT_TOKEN hali kiritilmagan.", 503);
       try {

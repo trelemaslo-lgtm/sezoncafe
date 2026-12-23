@@ -32,11 +32,13 @@ export async function show(ctx: Ctx, text: string, kb: InlineKeyboard) {
 }
 
 /** Bloklagan foydalanuvchi butun amalni buzmasligi uchun xatoni yutadi. */
-export async function notify(api: Api, to: number, text: string, kb?: InlineKeyboard) {
+export async function notify(api: Api, to: number, text: string, kb?: InlineKeyboard): Promise<boolean> {
   try {
     await api.sendMessage(to, text, { ...HTML, reply_markup: kb });
+    return true;
   } catch (e) {
     console.error("notify failed", to, String(e));
+    return false;
   }
 }
 

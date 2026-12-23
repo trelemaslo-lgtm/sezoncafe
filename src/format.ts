@@ -34,7 +34,8 @@ export const linesText = (lines: Pick<CartLine, "name" | "price" | "qty">[]) =>
 export function orderText(o: Order, forAdmin: boolean): string {
   const parts = [`<b>Buyurtma №${o.id}</b> (${fmtDateTime(o.created_at)})`, ORDER_STATUS[o.status], "", linesText(o.lines)];
   if (o.type === "delivery") parts.push(`Yetkazish: ${o.delivery_fee ? money(o.delivery_fee) : "bepul"}`);
-  parts.push(`<b>Jami: ${money(o.total)}</b>`, "", `To'lov: ${PAY[o.pay]}`);
+  if (o.discount) parts.push(`Chegirma (${esc(o.promo ?? "")}): −${money(o.discount)}`);
+  parts.push(`<b>Jami: ${money(o.total)}</b>`, "", ...(o.due_at ? [`⏰ <b>${fmtDateTime(o.due_at)}</b> ga`] : []), `To'lov: ${PAY[o.pay]}`);
   parts.push(o.type === "delivery" ? `🛵 Manzil: ${esc(o.address)}` : "🏃 Olib ketish");
   if (o.lat != null && forAdmin) parts.push(`📍 <a href="https://maps.google.com/?q=${o.lat},${o.lon}">Xaritada ochish</a>`);
   if (o.comment) parts.push(`💬 ${esc(o.comment)}`);

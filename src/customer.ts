@@ -2,11 +2,23 @@ import { type Bot, InlineKeyboard, Keyboard } from "grammy";
 import { orderAdminKeyboard, bookingAdminKeyboard } from "./admin";
 import { bookingText, esc, linesText, money, orderText, parsePhone, PAY } from "./format";
 import type { BookState, OrderState, Store } from "./store";
-import { DAY, dayLabel, dayStart, fmtDateTime, fmtTime } from "./time";
+import { dayLabel, fmtDateTime, fmtTime } from "./time";
 import { B, type Ctx, HTML, mainKeyboard, notifyAdmins, show } from "./ui";
 
-const BOOK_DAYS = 14;
-const MAX_GUESTS = 50;
+export const MAX_GUESTS = 50;
+
+/** Buyurtma berib bo'lmasa sababini qaytaradi. */
+export const orderProblem = (store: Store, user: number): string | null => {
+  const s = store.settings();
+  const block = store.orderBlock();
+  if (block === "off") return "Hozircha buyurtma qabul qilmayapmiz. Birozdan keyin urinib ko'ring.";
+  if (block === "closed") return `Hozir yopiqmiz. Ish vaqti: ${s.open_time}–${s.close_time}.`;
+  const lines = store.cart(user);
+  if (!lines.length) return "Savat bo'sh.";
+  const min = Number(s.min_order);
+  const { sum } = store.totals(lines, "pickup");
+  return sum < min ? `Eng kam buyurtma: ${money(min)}. Sizda: ${money(sum)}.` : null;
+};
 
 const withCancel = (k: Keyboard) => k.row().text(B.cancel).resized();
 
@@ -78,20 +90,8 @@ export function customerHandlers(bot: Bot<Ctx>, store: Store) {
   bot.callbackQuery("c:clear", (ctx) => { store.clearCart(ctx.from.id); return sendCart(ctx); });
 
   // --- Buyurtma berish ---
-  /** Buyurtma berib bo'lmasa sababini qaytaradi. */
-  const orderProblem = (user: number): string | null => {
-    const s = store.settings();
-    const block = store.orderBlock();
-    if (block === "off") return "Hozircha buyurtma qabul qilmayapmiz. Birozdan keyin urinib ko'ring.";
-    if (block === "closed") return `Hozir yopiqmiz. Ish vaqti: ${s.open_time}–${s.close_time}.`;
-    const lines = store.cart(user);
-    if (!lines.length) return "Savat bo'sh.";
-    const min = Number(s.min_order);
-    const { sum } = store.totals(lines, "pickup");
-    return sum < min ? `Eng kam buyurtma: ${money(min)}. Sizda: ${money(sum)}.` : null;
-  };
   bot.callbackQuery("c:checkout", async (ctx) => {
-    const problem = orderProblem(ctx.from.id);
+    const problem = orderProblem(store, ctx.from.id);
     if (problem) return void (await ctx.reply(problem));
     await askOrder(ctx, { k: "order", step: "type" });
   });
@@ -161,7 +161,7 @@ export function customerHandlers(bot: Bot<Ctx>, store: Store) {
         return askOrder(ctx, { ...s, pay: text === B.cash ? "cash" : "card", step: "confirm" });
       case "confirm": {
         if (text !== B.confirm) break;
-        const problem = orderProblem(user);
+        const problem = orderProblem(store, user);
         if (problem) {
           store.setState(user, null);
           return ctx.reply(problem, { reply_markup: mainKeyboard(store, user) });
@@ -185,10 +185,7 @@ export function customerHandlers(bot: Bot<Ctx>, store: Store) {
   }
 
   // --- Joy bron qilish ---
-  const bookDays = () => {
-    const today = dayStart(store.clock());
-    return Array.from({ length: BOOK_DAYS }, (_, i) => dayStart(today + i * DAY)).filter((d) => store.slots(d).length);
-  };
+  const bookDays = () => store.bookDays().map((d) => d.day);
   bot.hears(B.book, async (ctx) => {
     if (store.settings().bookings_open !== "1") return void (await ctx.reply("Hozircha bron qabul qilmayapmiz."));
     await askBook(ctx, { k: "book", step: "date" });

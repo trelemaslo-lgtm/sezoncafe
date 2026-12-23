@@ -1,0 +1,35 @@
+@font-face { font-family: "Onest"; src: url("./fonts/onest-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Onest"; src: url("./fonts/onest-cyrillic-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+/* Ranglar logotipdan: barg yashili #547a41, yozuv jigarrangi #231302, oq fon. */
+:root {
+  color-scheme: light;
+  --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px;
+  --text-xs: 0.75rem; --text-sm: 0.875rem; --text-md: 1rem; --text-lg: 1.15rem; --text-xl: 1.35rem; --text-2xl: 1.7rem;
+  --text-display: 1.7rem; --text-section: 1.35rem; --text-title: 1rem; --text-lead: 1rem;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1); --dur-micro: 120ms; --dur-short: 220ms;
+  --container: 640px; --gutter: 16px;
+  --z-sticky: 200; --z-sticky-nav: 300; --z-toast: 500;
+  --color-paper: #f4f7f0; --color-paper-2: #e6ede0; --color-paper-3: #d8e3cf; --color-paper-hi: #ffffff;
+  --color-ink: #231302; --color-ink-2: #46351f; --color-muted: #655a49; --color-rule: #cfd8c6;
+  --color-accent: #47703a; --color-accent-ink: #ffffff; --color-accent-soft: #dcebd1; --color-focus: #2f5a22;
+  --color-error: #a52a1c; --color-success: #356128; --color-star: #b57a10;
+  --glass: rgb(255 255 255 / 0.62); --glass-bar: rgb(255 255 255 / 0.55); --glass-solid: #fbfdf9;
+  --glass-edge: rgb(255 255 255 / 0.95); --glass-line: rgb(71 112 58 / 0.18); --glass-low: rgb(71 112 58 / 0.12);
+  --glass-shadow: 0 10px 30px -12px rgb(35 19 2 / 0.28);
+  --btn-edge: rgb(255 255 255 / 0.35);
+  --blob-1: #b9d8a4; --blob-2: #e8dcc0; --blob-3: #cfe6c0; --wreath: 0.3;
+  --font-display: "Onest", ui-sans-serif, system-ui, sans-serif; --font-body: "Onest", ui-sans-serif, system-ui, sans-serif;
+  --radius-card: 22px; --radius-in: 14px; --radius-pill: 999px;
+  --tracking-display: -0.02em; --display-weight: 650;
+}
+[data-scheme="dark"] {
+  color-scheme: dark;
+  --color-paper: #11170e; --color-paper-2: #1d2718; --color-paper-3: #2c3a25; --color-paper-hi: #1a2216;
+  --color-ink: #f3eee2; --color-ink-2: #dcd5c4; --color-muted: #b0ae9d; --color-rule: #35432e;
+  --color-accent: #9cc983; --color-accent-ink: #14200d; --color-accent-soft: #2d4422; --color-focus: #b7de9f;
+  --color-error: #f39c8d; --color-success: #a5d28d; --color-star: #e8b64c;
+  --glass: rgb(42 55 35 / 0.6); --glass-bar: rgb(38 50 32 / 0.6); --glass-solid: #1d2718;
+  --glass-edge: rgb(255 255 255 / 0.22); --glass-line: rgb(200 230 180 / 0.16); --glass-low: rgb(0 0 0 / 0.3);
+  --glass-shadow: 0 12px 34px -12px rgb(0 0 0 / 0.7);
+  --blob-1: #2f4d22; --blob-2: #3b2c14; --blob-3: #26401b; --wreath: 0.22;
+}
