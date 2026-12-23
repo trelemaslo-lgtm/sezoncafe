@@ -7,7 +7,7 @@ const draft = { text: "", item: null, file: null };
 let fetched = Date.now();
 const fresh = () => S.boot.stories.filter((s) => s.until > Date.now());
 
-/** Menyu tepasidagi doirachalar. Ko'rilmagani rangli halqada; admin birinchi doiracha bilan yangisini qo'yadi. */
+/** Menyuda logo ostidagi doirachalar. Ko'rilmagani rangli halqada; admin birinchi doiracha bilan yangisini qo'yadi. */
 export function storyRow() {
   const row = h("ul", { className: "storyrow", ariaLabel: "Istoriyalar" });
   const draw = () => {
@@ -16,7 +16,7 @@ export function storyRow() {
     row.replaceChildren(...[
       S.boot.admin && h("li", null, h("button", { type: "button", className: "story", onclick: () => go("admin/story") }, h("span", { className: "ring add" }, icon("plus")), h("span", { className: "one" }, "Qo'shish"))),
       ...list.map((s, n) => h("li", null, h("button", { type: "button", className: "story", ariaLabel: `${s.seen ? "" : "Yangi "}istoriya: ${label(s)}`, onclick: () => view(list, n, draw) },
-        h("span", { className: `ring ${s.seen ? "seen" : ""}` }, h("img", { src: s.photo, alt: "", width: 62, height: 62 })), h("span", { className: "one" }, label(s))))),
+        h("span", { className: `ring ${s.seen ? "seen" : ""}` }, h("img", { src: s.photo, alt: "", width: 50, height: 50 })), h("span", { className: "one" }, label(s))))),
     ].filter(Boolean));
   };
   draw();

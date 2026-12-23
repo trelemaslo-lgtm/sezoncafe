@@ -218,7 +218,8 @@ export const logo = (dark = tg?.colorScheme === "dark") => h("img", { src: dark 
 
 /** still: ekran shunchaki yangilanmoqda, animatsiya takrorlanmaydi. */
 function menuScreen(still) {
-  return [storyRow(), ...menuBody(still)];
+  const [head, ...rest] = menuBody(still);
+  return [head, storyRow(), ...rest];
 }
 function menuBody(still) {
   const { cafe: c, menu, popular } = S.boot;
