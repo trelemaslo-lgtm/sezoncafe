@@ -41,7 +41,7 @@ export default {
       const r = await cafe.api(initData, method, args);
       return new Response(r.body, { status: r.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
     }
-    const photo = /^\/(photo|postphoto)\/(\d{1,10})$/.exec(url.pathname);
+    const photo = /^\/(photo|postphoto|story)\/(\d{1,10})$/.exec(url.pathname);
     if (photo && req.method === "GET") {
       const bytes = await cafe.photo(photo[1]!, Number(photo[2])).catch((e) => { console.error("photo", e); return null; });
       if (!bytes) return new Response("not found", { status: 404 });

@@ -1,11 +1,12 @@
 import { drawTabs, isOwner, reload, render, S } from "./app.js";
+import { storyForm } from "./stories.js";
 import { customerTalk, nameOf } from "./chat.js";
 import { at, glide, mapBox, marker, metres, orderLayers, picker, TASHKENT } from "./map.js";
 import { api, ask, BADGE_LABELS, billLines, button, empty, field, h, icon, money, pic, place, radios, stars, stepper, tag, tg, toast, toggle } from "./lib.js";
 
-const TITLES = Object.fromEntries([["orders", "Buyurtmalar"], ["bookings", "Bronlar"], ["menu", "Menyu"], ["stats", "Hisobot"], ["history", "Tarix"], ["reviews", "Baholar"], ["promos", "Promokodlar"], ["tables", "Stollar"], ["settings", "Sozlamalar"], ["news", "Xabar"], ["admins", "Adminlar"], ["map", "Xarita"], ["chats", "Chat"], ["clients", "Mijozlar"]]);
+const TITLES = Object.fromEntries([["orders", "Buyurtmalar"], ["bookings", "Bronlar"], ["menu", "Menyu"], ["stats", "Hisobot"], ["history", "Tarix"], ["reviews", "Baholar"], ["promos", "Promokodlar"], ["tables", "Stollar"], ["settings", "Sozlamalar"], ["news", "Xabar"], ["admins", "Adminlar"], ["map", "Xarita"], ["chats", "Chat"], ["clients", "Mijozlar"], ["story", "Yangi istoriya"]]);
 /** Ichki bo'lim nomi -> 3D ikonka. */
-const ART = { orders: "mine", bookings: "book", chats: "chat", clients: "profile" };
+const ART = { orders: "mine", bookings: "book", chats: "chat", clients: "profile", story: "posts" };
 const go = (r) => { location.hash = `/admin/${r}`; };
 /** Amalni bajarib, ekranni yangilaydi; xatoda ham yangi holat ko'rinadi. */
 const act = async (method, args) => { try { return await api(method, args); } finally { await render(true); } };
@@ -548,7 +549,7 @@ async function admins(owner) {
 
 export async function adminScreen(section, ...rest) {
   if (!section || !Object.hasOwn(TITLES, section)) return home();
-  const body = await { orders, bookings, menu, tables, settings, stats, history, reviews, promos, news, chats, clients, map: mapScreen, admins: () => admins(isOwner()) }[section](...rest);
+  const body = await { orders, bookings, menu, tables, settings, stats, history, reviews, promos, news, chats, clients, map: mapScreen, story: storyForm, admins: () => admins(isOwner()) }[section](...rest);
   const title = section === "tables" && rest[0] ? "Stol QR kodi" : rest[0] === "combo" ? "Yangi kombo" : rest[0] === "new" ? "Yangi taom" : rest[0] === "item" ? "Taomni tahrirlash" : rest[0] === "cafe" ? "Kafe joylashuvi" : rest[0] === "cat" ? "Bo'limni tahrirlash" : TITLES[section];
   return [
     h("header", { className: "subhead" }, h("button", { type: "button", className: "iconbtn glass", ariaLabel: "Orqaga", onclick: () => { location.hash = rest.length ? `/admin/${section}` : "/admin"; } }, icon("back")),

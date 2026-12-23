@@ -4,7 +4,7 @@ import { cafeSays, customerSays } from "./chat";
 import { MAX_GUESTS, orderProblem } from "./customer";
 import { BOOKING_STATUS, bookingText, esc, money, orderStatus, orderText, parsePhone, receiptText } from "./format";
 import {
-  BADGES, type Booking, type BookingStatus, type Comment, type Item, type ItemOption, type Message, type Part, nextBookingStatuses, nextOrderStatuses, type Order, type OrderStatus, POST_LIFE, type Post, type SettingKey, type Store, VERIFY_ORDERS,
+  BADGES, type Booking, type BookingStatus, type Comment, type Item, type ItemOption, type Message, type Part, nextBookingStatuses, nextOrderStatuses, type Order, type OrderStatus, POST_LIFE, type Post, type SettingKey, type Store, STORY_LIFE, VERIFY_ORDERS,
 } from "./store";
 import { ago, DAY, dayLabel, dayStart, fmtDate, fmtDateTime, fmtTime } from "./time";
 import { notify, notifyAdmins } from "./ui";
@@ -99,6 +99,13 @@ export function createApi(store: Store, tg: Api, appUrl: string) {
     id: c.id, name: c.official ? store.settings().name : c.user_name, official: !!c.official, verified: !c.official && !!c.verified, text: c.text, at: ago(c.created_at, store.clock()),
     canDelete: c.user_id === user || store.isAdmin(user),
   });
+  const storyViews = (user: number) => store.stories(user).map((s) => ({
+    id: s.id, text: s.text, item: s.item_id, at: ago(s.created_at, store.clock()), until: s.created_at + STORY_LIFE, seen: !!s.seen,
+    photo: `/story/${s.id}`, ...(store.isAdmin(user) ? { views: s.views } : {}),
+  }));
+  /** Yuklangan rasmning Telegram'dagi belgisi (postphoto/new javobi). */
+  const photoArg = (v: unknown) => typeof v === "string" && /^[\w-]{8,250}$/.test(v) ? v : bad("Rasm noto'g'ri");
+  const itemArg = (v: unknown) => v == null ? null : store.item(int(v))?.id ?? bad("Taom topilmadi");
   /** Suhbat bo'lagi. side: so'rayotgan tomon ("u" mijoz, "a" admin); ko'rgani uchun xabarlar o'qilgan bo'ladi. */
   const chat = (user: number, side: "u" | "a", a: Args) => {
     store.readChat(user, side);
@@ -134,7 +141,7 @@ export function createApi(store: Store, tg: Api, appUrl: string) {
         cart: Object.fromEntries(store.cart(user).map((l) => [l.opts ? `${l.item_id}:${l.opts}` : l.item_id, l.qty])),
         phone: store.user(user)?.phone ?? "", name: store.user(user)?.name ?? "",
         places: store.places(user), orderCount: store.orderCount(user),
-        newPosts: store.newPosts(user), unread: store.unread(user),
+        stories: storyViews(user), newPosts: store.newPosts(user), unread: store.unread(user),
         verified: !!store.customer(user)?.verified, toVerify: Math.max(0, VERIFY_ORDERS - (store.customer(user)?.done ?? 0)),
         favorites: store.favorites(user), popular: store.popular(), addresses: store.addresses(user),
         due: store.dueSlots().map((at) => ({ at, label: fmtTime(at) })),
@@ -209,6 +216,8 @@ export function createApi(store: Store, tg: Api, appUrl: string) {
       await notify(tg, user, receiptText(o, store.settings().name));
       return orderView(o, false);
     },
+    stories: (_a, user) => storyViews(user),
+    seeStory: (a, user) => store.seeStory(int(a.id), user),
     unread: (_a, user) => store.unread(user),
     chat: (a, user) => chat(user, "u", a),
     say: async (a, user) => {
@@ -368,14 +377,15 @@ export function createApi(store: Store, tg: Api, appUrl: string) {
     "a.savePost": (a, user) => {
       const old = a.id == null ? null : livePost(a.id, user);
       const text = str(a.text, 1000, "Post matni");
-      const photo = a.photo === undefined ? old?.photo ?? null : a.photo === null ? null
-        : typeof a.photo === "string" && /^[\w-]{8,250}$/.test(a.photo) ? a.photo : bad("Rasm noto'g'ri");
+      const photo = a.photo === undefined ? old?.photo ?? null : a.photo === null ? null : photoArg(a.photo);
       if (!text && !photo) bad("Matn yozing yoki rasm qo'shing");
-      const item = a.item == null ? null : store.item(int(a.item))?.id ?? bad("Taom topilmadi");
+      const item = itemArg(a.item);
       if (!old) return store.addPost(text, photo, item);
       store.updatePost(old.id, text, photo, item);
       return old.id;
     },
+    "a.addStory": (a, user) => { store.addStory(photoArg(a.photo), str(a.text, 200, "Yozuv"), itemArg(a.item)); return storyViews(user); },
+    "a.deleteStory": (a, user) => { store.deleteStory(int(a.id)); return storyViews(user); },
     "a.deletePost": (a) => store.deletePost(int(a.id)),
     "a.tables": () => store.tables(),
     "a.addTable": (a) => store.addTable(str(a.name, 60, "Nom", 1), int(a.seats, 1, 999)),

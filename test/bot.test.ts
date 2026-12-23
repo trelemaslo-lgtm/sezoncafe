@@ -459,6 +459,30 @@ describe("mini app", () => {
     expect(s.calls.at(-1)).toMatchObject({ method: "sendDocument", chat_id: OWNER });
     expect(await err(a.upload(ANN, "qr/1", new Uint8Array([1])))).toContain("Ruxsat");
   }));
+  it("istoriyalar: ko'rishlar, ruxsatlar va 24 soatdan keyin o'chish", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    const ann = (m: string, x: object = {}) => a.call(user(ANN), m, x as any) as Promise<any>;
+    const boss = (m: string, x: object = {}) => a.call(user(OWNER), m, x as any) as Promise<any>;
+    for (const m of ["a.addStory", "a.deleteStory"]) expect(await err(ann(m, { id: 1, photo: "filefile1" }))).toContain("Ruxsat");
+    expect(await err(boss("a.addStory", { text: "x" }))).toContain("Rasm");
+    await boss("a.addStory", { photo: "filefile1", text: "Issiq non", item: 1 });
+    s.now += 60 * 60_000;
+    expect(await boss("a.addStory", { photo: "filefile2", text: "" })).toMatchObject([{ id: 2, views: 0 }, { id: 1 }]);
+    const mine = (await ann("boot")).stories;
+    expect(mine).toMatchObject([{ id: 2, seen: false }, { id: 1, seen: false, text: "Issiq non", item: 1 }]);
+    expect(mine[0].views).toBeUndefined();
+    await ann("seeStory", { id: 1 }); await ann("seeStory", { id: 1 }); await boss("seeStory", { id: 1 });
+    expect(await ann("stories")).toMatchObject([{ seen: false }, { seen: true }]);
+    expect(await boss("stories")).toMatchObject([{ views: 0 }, { views: 1, seen: true }]);
+    s.now += 23 * 60 * 60_000 + 1;
+    expect(await ann("stories")).toMatchObject([{ id: 2 }]);
+    expect(s.store.nextJob()).toBe(s.now + 1000);
+    s.store.purgeStories();
+    expect(s.store.nextJob()).toBe(s.now + 60 * 60_000 - 1);
+    expect(await boss("a.deleteStory", { id: 2 })).toEqual([]);
+    expect(s.store.nextJob()).toBeNull();
+  }));
   it("postlar: layk, izoh, ruxsatlar va bir oydan keyin o'chish", () => withSim(async (s) => {
     await seeded(s);
     const a = api(s);

@@ -1,6 +1,7 @@
 import { adminScreen } from "./admin.js";
 import { preview } from "./map.js";
 import { chatScreen } from "./chat.js";
+import { storyRow } from "./stories.js";
 import { postsScreen } from "./posts.js";
 import { pinScreen, profileScreen } from "./profile.js";
 import { api, ask, badges, billLines, button, calm, celebrate, dragRows, empty, field, fly, h, icon, inTelegram, money, pic, place, pop, radios, receipt, signature, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
@@ -217,6 +218,9 @@ export const logo = (dark = tg?.colorScheme === "dark") => h("img", { src: dark 
 
 /** still: ekran shunchaki yangilanmoqda, animatsiya takrorlanmaydi. */
 function menuScreen(still) {
+  return [storyRow(), ...menuBody(still)];
+}
+function menuBody(still) {
   const { cafe: c, menu, popular } = S.boot;
   const head = h("header", { className: "head brand" }, logo(), h("div", null, h("h1", { className: "wrap" }, c.name), h("p", { className: "muted small" }, c.open === c.close ? "Har kuni, 24 soat" : `Har kuni ${c.open}–${c.close}`),
     c.address && h("p", { className: "muted small wrap" }, c.address), c.phone && h("p", { className: "small" }, h("a", { href: `tel:${c.phone}` }, c.phone))));

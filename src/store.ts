@@ -4,6 +4,8 @@ const BOOK_DAYS = 14;
 const MAX_PLACES = 10;
 /** Post e'lon qilinganidan bir oy keyin layk va izohlari bilan birga o'chadi. */
 export const POST_LIFE = 30 * DAY;
+/** Menyu tepasidagi istoriya, Instagram'dagidek bir kun turadi. */
+export const STORY_LIFE = DAY;
 const COMMENTS_PER_WINDOW = 10;
 /** Shuncha buyurtmasi yetkazilgan mijoz tasdiqlangan bo'ladi. */
 export const VERIFY_ORDERS = 5;
@@ -52,6 +54,7 @@ export interface Booking {
 
 export interface Post { id: number; text: string; photo: string | null; item_id: number | null; created_at: number; likes: number; comments: number; liked: number }
 /** official: izohni kafe admini yozgan. */
+export interface Story { id: number; photo: string; text: string; item_id: number | null; created_at: number; seen: number; views: number }
 export interface Comment { id: number; post_id: number; user_id: number; user_name: string; text: string; created_at: number; official: number; verified: number }
 export interface Message { id: number; user_id: number; admin_id: number | null; admin_name: string | null; text: string; created_at: number; read: number }
 export interface Customer { id: number; name: string; phone: string | null; username: string | null; verified: number; done: number; spent?: number }
@@ -165,6 +168,9 @@ const MIGRATIONS = [
    CREATE INDEX messages_unread ON messages(read) WHERE read = 0;
    CREATE UNIQUE INDEX messages_key ON messages(user_id, client_key);
    ALTER TABLE users ADD COLUMN verified INTEGER;`,
+  `CREATE TABLE stories (id INTEGER PRIMARY KEY AUTOINCREMENT, photo TEXT NOT NULL, text TEXT NOT NULL,
+     item_id INTEGER REFERENCES items(id) ON DELETE SET NULL, created_at INTEGER NOT NULL);
+   CREATE TABLE story_views (story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE, user_id INTEGER NOT NULL, PRIMARY KEY (story_id, user_id));`,
 ];
 
 /** Buyurtma holatlari qaysi holatga o'tishi mumkin. */
@@ -670,6 +676,20 @@ export class Store {
     this.sql.exec("DELETE FROM comments WHERE id = ? AND (user_id = ? OR ?)", id, user, this.isAdmin(user) ? 1 : 0);
   }
 
+  // --- Istoriyalar ---
+  /** Yangisi birinchi. views: ko'rgan mijozlar soni, adminlar hisoblanmaydi. */
+  stories = (user: number) => this.all<Story>(
+    `SELECT s.*, EXISTS (SELECT 1 FROM story_views v WHERE v.story_id = s.id AND v.user_id = ?) seen,
+      (SELECT count(*) FROM story_views v WHERE v.story_id = s.id AND NOT EXISTS (SELECT 1 FROM staff t WHERE t.user_id = v.user_id AND t.role IN ('owner','admin'))) views
+     FROM stories s WHERE s.created_at > ? ORDER BY s.id DESC`, user, this.now() - STORY_LIFE);
+  story = (id: number) => this.one<{ photo: string }>("SELECT photo FROM stories WHERE id = ? AND created_at > ?", id, this.now() - STORY_LIFE);
+  addStory(photo: string, text: string, item: number | null) {
+    this.sql.exec("INSERT INTO stories (photo, text, item_id, created_at) VALUES (?,?,?,?)", photo, text, item, this.now());
+  }
+  seeStory(id: number, user: number) { if (this.story(id)) this.sql.exec("INSERT OR IGNORE INTO story_views VALUES (?,?)", id, user); }
+  deleteStory(id: number) { this.sql.exec("DELETE FROM stories WHERE id = ?", id); }
+  purgeStories() { this.sql.exec("DELETE FROM stories WHERE created_at <= ?", this.now() - STORY_LIFE); }
+
   // --- Rejali ishlar: bron eslatmasi va ommaviy xabar ---
   takeReminders(): Booking[] {
     const due = this.all<Booking>(
@@ -699,7 +719,8 @@ export class Store {
     if (this.one("SELECT 1 FROM broadcasts WHERE done = 0")) return this.now() + 1500;
     const t = this.one<{ t: number | null }>("SELECT min(starts_at) t FROM bookings WHERE status = 'confirmed' AND reminded = 0")!.t;
     const p = this.one<{ t: number | null }>("SELECT min(created_at) t FROM posts")!.t;
-    const next = [t && t - REMIND_BEFORE, p && p + POST_LIFE].filter((x) => x !== null);
+    const s = this.one<{ t: number | null }>("SELECT min(created_at) t FROM stories")!.t;
+    const next = [t && t - REMIND_BEFORE, p && p + POST_LIFE, s && s + STORY_LIFE].filter((x) => x !== null);
     return next.length ? Math.max(this.now() + 1000, Math.min(...next)) : null;
   }
 

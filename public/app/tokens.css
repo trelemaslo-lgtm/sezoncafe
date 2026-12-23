@@ -17,7 +17,7 @@
   --heat-0: #9ccb7e00; --heat-1: #9ccb7e; --heat-2: #f0a21c; --heat-3: #c8321b; --glass: rgb(255 255 255 / 0.44); --glass-bar: rgb(255 255 255 / 0.4); --glass-solid: #fbfdf9;
   --glass-knob: rgb(255 255 255 / 0.7);
   --glass-edge: rgb(255 255 255 / 0.95); --glass-line: rgb(71 112 58 / 0.1); --gloss: rgb(255 255 255 / 0.75); --gloss-low: rgb(185 216 164 / 0.22); --rim: rgb(255 255 255 / 1); --rim-low: rgb(71 112 58 / 0.3);
-  --btn-gloss: rgb(255 255 255 / 0.26); --btn-low: rgb(20 40 12 / 0.22); --tick: #2b7fd1; --tick-ink: #ffffff; --sign-1: #2f5a22; --sign-2: #6f9f55; --sign-3: #b8862b; --glass-low: rgb(71 112 58 / 0.12);
+  --btn-gloss: rgb(255 255 255 / 0.26); --btn-low: rgb(20 40 12 / 0.22); --story-back: #0b0f09; --story-ink: #ffffff; --story-shade: rgb(8 12 6 / 0.72); --story-glass: rgb(255 255 255 / 0.18); --story-1: #f0a21c; --story-2: #c8321b; --story-3: #47703a; --tick: #2b7fd1; --tick-ink: #ffffff; --sign-1: #2f5a22; --sign-2: #6f9f55; --sign-3: #b8862b; --glass-low: rgb(71 112 58 / 0.12);
   --glass-shadow: 0 10px 30px -12px rgb(35 19 2 / 0.28);
   --hero-1: #3f6a31; --hero-2: #2a4a1f; --hero-ink: #f6f9f1; --color-leaf: #5f9347; --color-knob: #fffdf8; --knob-shadow: 0 2px 6px rgb(35 19 2 / 0.3); --scrim: rgb(35 19 2 / 0.4);
   --btn-edge: rgb(255 255 255 / 0.35);

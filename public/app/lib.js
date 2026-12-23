@@ -37,7 +37,7 @@ export function dragRows() {
   let row, x, left, moved, last, speed;
   addEventListener("pointerdown", (e) => {
     moved = false;
-    row = e.pointerType === "mouse" && e.button === 0 ? e.target.closest?.(".strip, .days, .chips, .mapcards") : null;
+    row = e.pointerType === "mouse" && e.button === 0 ? e.target.closest?.(".strip, .storyrow, .days, .chips, .mapcards") : null;
     if (row) { x = last = e.clientX; left = row.scrollLeft; speed = 0; }
   });
   addEventListener("pointermove", (e) => {

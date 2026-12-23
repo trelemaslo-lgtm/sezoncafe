@@ -514,3 +514,36 @@ fieldset { margin-inline: 0; padding: 0; border: 0; min-width: 0; }
 /* Mijozlar ro'yxati: bosilsa suhbat, yonida galochka tugmasi */
 .client { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); }
 .client .line { grid-template-columns: 48px minmax(0, 1fr); }
+
+/* Istoriyalar: menyu tepasidagi doirachalar va to'liq ekranli ko'rish */
+.storyrow { display: flex; gap: var(--space-sm); margin: 0 calc(var(--space-md) * -1) var(--space-md); padding: var(--space-2xs) var(--space-md); overflow-x: auto; scrollbar-width: none; list-style: none; }
+.storyrow[hidden] { display: none; }
+.storyrow::-webkit-scrollbar { display: none; }
+.story { display: grid; justify-items: center; gap: var(--space-2xs); width: 76px; padding: 0; border: 0; background: none; color: var(--color-ink); font-size: var(--text-xs); cursor: pointer; }
+.story .one { max-width: 100%; }
+.ring { display: grid; place-items: center; width: 72px; height: 72px; padding: 5px; border-radius: 50%; background: radial-gradient(circle, var(--color-paper) 0 33px, transparent 33.5px), conic-gradient(from 210deg, var(--story-1), var(--story-2), var(--story-1), var(--story-3), var(--story-1)); transition: scale var(--dur-short) var(--ease-out); }
+.story:active .ring { scale: 0.92; }
+.ring img { width: 62px; height: 62px; border-radius: 50%; object-fit: cover; }
+.ring.seen { background: radial-gradient(circle, var(--color-paper) 0 34.5px, transparent 35px), var(--color-muted); }
+.ring.add { background: linear-gradient(160deg, var(--gloss), transparent 60%), var(--glass); border: 2px dashed var(--color-accent); color: var(--color-accent); }
+.viewer { width: 100%; max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: var(--story-back); color: var(--story-ink); touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.viewer[open] { animation: story 260ms var(--ease-out); }
+@keyframes story { from { opacity: 0; transform: scale(0.92); } }
+.viewer .frame, .viewer .haze { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.viewer .haze { object-fit: cover; filter: blur(28px) brightness(0.45); transform: scale(1.15); }
+.storytop, .storyfoot { position: absolute; inset-inline: 0; max-width: 640px; margin-inline: auto; padding-inline: var(--space-md); }
+.storytop { top: 0; padding-block: calc(var(--safe-t) + var(--space-xs)) var(--space-lg); background: linear-gradient(var(--story-shade), transparent); }
+.storytop > div:last-child { display: grid; grid-template-columns: auto minmax(0, 1fr) 44px; align-items: center; gap: var(--space-xs); }
+.viewer .iconbtn { color: var(--story-ink); }
+.ticks { display: flex; gap: 4px; }
+.ticks i { flex: 1; height: 3px; overflow: hidden; border-radius: 2px; background: var(--story-glass); }
+.ticks b { display: block; height: 100%; background: var(--story-ink); transform: scaleX(0); transform-origin: left; }
+.ticks b.full { transform: none; }
+.storyfoot { bottom: 0; display: grid; gap: var(--space-sm); padding-block: var(--space-2xl) calc(var(--safe-b) + var(--space-md)); background: linear-gradient(transparent, var(--story-shade) 45%); }
+.storyfoot p { white-space: pre-line; overflow-wrap: anywhere; font-size: var(--text-lg); line-height: 1.4; }
+.storyfoot .line { min-height: 60px; padding: var(--space-2xs) var(--space-sm) var(--space-2xs) var(--space-2xs); border-radius: var(--radius-in); background: var(--story-glass); color: inherit; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.storyfoot .line img { width: 48px; height: 48px; object-fit: cover; border-radius: var(--radius-in); }
+.storyfoot .line .ico { color: inherit; }
+.storyfoot .btn { border-color: transparent; background: var(--story-glass); color: inherit; box-shadow: none; }
+.viewer :focus-visible { outline-color: var(--story-ink); }
+@media (prefers-reduced-motion: reduce) { .viewer[open] { animation: none; } }

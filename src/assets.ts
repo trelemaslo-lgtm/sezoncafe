@@ -22,6 +22,8 @@ import f14 from "../public/app/vendor/maplibre-gl.css";
 import f15 from "../public/app/vendor/maplibre-gl.mjs";
 import f16 from "../public/app/vendor/maplibre-gl-worker.mjs";
 // @ts-expect-error: fayl kod emas, bayt sifatida olinadi
+import f20 from "../public/app/stories.js";
+// @ts-expect-error: fayl kod emas, bayt sifatida olinadi
 import f19 from "../public/app/chat.js";
 // @ts-expect-error: fayl kod emas, bayt sifatida olinadi
 import f18 from "../public/app/posts.js";
@@ -93,6 +95,7 @@ const FILES: Record<string, ArrayBuffer> = {
   "vendor/qrcode.mjs": f17,
   "posts.js": f18,
   "chat.js": f19,
+  "stories.js": f20,
 };
 const etags = new Map<string, string>();
 
