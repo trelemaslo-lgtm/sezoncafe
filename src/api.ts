@@ -1,12 +1,12 @@
 import { type Api, InputFile } from "grammy";
 import { bookingAdminKeyboard, BOOKING_ACTION, notifyBooking, notifyOrder, ORDER_ACTION, orderAdminKeyboard, parseSetting, SETTINGS } from "./admin";
 import { MAX_GUESTS, orderProblem } from "./customer";
-import { BOOKING_STATUS, bookingText, esc, money, ORDER_STATUS, orderText, parsePhone } from "./format";
+import { BOOKING_STATUS, bookingText, esc, money, ORDER_STATUS, orderText, parsePhone, receiptText } from "./format";
 import {
-  type Booking, type BookingStatus, type Item, nextBookingStatuses, nextOrderStatuses, type Order, type OrderStatus, type SettingKey, type Store,
+  BADGES, type Booking, type BookingStatus, type Item, nextBookingStatuses, nextOrderStatuses, type Order, type OrderStatus, type SettingKey, type Store,
 } from "./store";
 import { DAY, dayLabel, dayStart, fmtDate, fmtDateTime, fmtTime } from "./time";
-import { notifyAdmins } from "./ui";
+import { notify, notifyAdmins } from "./ui";
 
 /** Foydalanuvchiga ko'rsatiladigan xato. */
 export class ApiError extends Error {
@@ -61,7 +61,7 @@ const keyArg = (v: unknown) => str(v, 64, "Kalit", 8);
 
 export function createApi(store: Store, tg: Api) {
   const itemView = (i: Item) => ({
-    id: i.id, category_id: i.category_id, name: i.name, price: i.price, description: i.description, available: !!i.available,
+    id: i.id, category_id: i.category_id, name: i.name, price: i.price, description: i.description, available: !!i.available, badges: i.badges ? i.badges.split(",") : [],
     photo: i.photo ? `/photo/${i.id}?v=${i.photo.slice(-10)}` : null,
   });
   const strip = (label: string) => label.replace(/^\P{L}+/u, "");
@@ -94,7 +94,7 @@ export function createApi(store: Store, tg: Api) {
           delivery_fee: Number(s.delivery_fee), free_from: Number(s.free_from), min_order: Number(s.min_order),
           block: store.orderBlock(), bookings: s.bookings_open === "1", geo: store.cafeGeo(),
         },
-        menu: store.categories(true).map((c) => ({ id: c.id, name: c.name, items: store.items(c.id, true).map(itemView) })),
+        menu: store.menu().map((c) => ({ id: c.id, name: c.name, items: c.items.map(itemView) })),
         cart: Object.fromEntries(store.cart(user).map((l) => [l.item_id, l.qty])),
         phone: store.user(user)?.phone ?? "", name: store.user(user)?.name ?? "",
         places: store.places(user), orderCount: store.orderCount(user),
@@ -167,6 +167,7 @@ export function createApi(store: Store, tg: Api) {
       store.setState(user, null);
       const o = store.createOrder(user, { k: "order", step: "confirm", type, pay, phone, comment, address, due, promo: promo?.code, ...(type === "delivery" && geo ? geo : {}) }, key);
       await notifyAdmins(tg, store, orderText(o, true), orderAdminKeyboard(o));
+      await notify(tg, user, receiptText(o, store.settings().name));
       return orderView(o, false);
     },
     slots: () => store.bookDays().map((d) => ({ label: dayLabel(d.day, store.clock()), slots: d.slots.map((at) => {
@@ -257,6 +258,7 @@ export function createApi(store: Store, tg: Api) {
         store.updateItem(id, "price", price);
       }
       store.updateItem(id, "description", description);
+      if (Array.isArray(a.badges)) store.updateItem(id, "badges", BADGES.filter((b) => (a.badges as unknown[]).includes(b)).join(","));
       if (a.dropPhoto === true) store.updateItem(id, "photo", null);
       return id;
     },

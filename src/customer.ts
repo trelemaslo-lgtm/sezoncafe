@@ -1,6 +1,6 @@
 import { type Bot, InlineKeyboard, Keyboard } from "grammy";
 import { orderAdminKeyboard, bookingAdminKeyboard } from "./admin";
-import { bookingText, esc, linesText, money, orderText, parsePhone, PAY } from "./format";
+import { bookingText, esc, linesText, money, orderText, parsePhone, PAY, receiptText } from "./format";
 import type { BookState, OrderState, Store } from "./store";
 import { dayLabel, fmtDateTime, fmtTime } from "./time";
 import { B, type Ctx, HTML, mainKeyboard, notifyAdmins, show } from "./ui";
@@ -174,7 +174,7 @@ export function customerHandlers(bot: Bot<Ctx>, store: Store) {
         // Holat birinchi await'dan oldin tozalanadi: ikki marta bosish ikkita buyurtma yaratmaydi.
         store.setState(user, null);
         const order = store.createOrder(user, { ...s, type: s.type!, phone: s.phone!, pay: s.pay! });
-        await ctx.reply(`Rahmat! <b>Buyurtma №${order.id}</b> yuborildi. Qabul qilinganda xabar beramiz.`,
+        await ctx.reply(receiptText(order, store.settings().name),
           { ...HTML, reply_markup: mainKeyboard(store, user) });
         await notifyAdmins(api, store, orderText(order, true), orderAdminKeyboard(order));
         return;

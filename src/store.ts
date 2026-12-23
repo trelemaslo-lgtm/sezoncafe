@@ -14,6 +14,7 @@ export interface User { id: number; name: string; phone: string | null }
 export interface Category { id: number; name: string; visible: number }
 export interface Item {
   id: number; category_id: number; name: string; price: number; description: string; photo: string | null; available: number;
+  badges: string; // vergul bilan: BADGES
 }
 export interface CartLine { item_id: number; name: string; price: number; qty: number }
 export interface Order {
@@ -57,6 +58,8 @@ export const DEFAULTS = {
   bookings_open: "1",
   geo: "", // kafe joylashuvi: "lat,lon"
 };
+/** Taomdagi belgilar. Matni va rangi Mini App'da (lib.js). */
+export const BADGES = ["best", "hot", "zor", "new"] as const;
 export type SettingKey = keyof typeof DEFAULTS;
 
 // Har bir element bir marta, tartib bilan bajariladi. Eskisini o'zgartirmang, oxiriga yangisini qo'shing.
@@ -104,6 +107,7 @@ const MIGRATIONS = [
    CREATE TABLE places (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), label TEXT NOT NULL,
      address TEXT NOT NULL, lat REAL NOT NULL, lon REAL NOT NULL);
    CREATE INDEX places_user ON places(user_id);`,
+  "ALTER TABLE items ADD COLUMN badges TEXT NOT NULL DEFAULT '';",
 ];
 
 /** Buyurtma holatlari qaysi holatga o'tishi mumkin. */
@@ -230,6 +234,9 @@ export class Store {
     onlyVisible
       ? "SELECT * FROM categories c WHERE visible = 1 AND EXISTS (SELECT 1 FROM items WHERE category_id = c.id AND available = 1) ORDER BY id"
       : "SELECT * FROM categories ORDER BY id");
+  /** Mini App menyusi: tugagan taomlar ham ko'rinadi, faqat ro'yxat oxirida va buyurtma qilib bo'lmaydi. */
+  menu = () => this.categories(false).filter((c) => c.visible)
+    .map((c) => ({ ...c, items: this.items(c.id, false).sort((a, b) => b.available - a.available || a.id - b.id) })).filter((c) => c.items.length);
   category = (id: number) => this.one<Category>("SELECT * FROM categories WHERE id = ?", id);
   addCategory = (name: string) => this.one<Category>("INSERT INTO categories (name) VALUES (?) RETURNING *", name)!;
   renameCategory(id: number, name: string) { this.sql.exec("UPDATE categories SET name = ? WHERE id = ?", name, id); }
@@ -243,7 +250,7 @@ export class Store {
     "SELECT i.* FROM items i JOIN categories c ON c.id = i.category_id WHERE i.id = ? AND i.available = 1 AND c.visible = 1", id);
   addItem = (cat: number, name: string, price: number) =>
     this.one<Item>("INSERT INTO items (category_id, name, price) VALUES (?,?,?) RETURNING *", cat, name, price)!;
-  updateItem(id: number, f: "name" | "price" | "description" | "photo", v: string | number | null) {
+  updateItem(id: number, f: "name" | "price" | "description" | "photo" | "badges", v: string | number | null) {
     this.sql.exec(`UPDATE items SET ${f} = ? WHERE id = ?`, v, id);
   }
   toggleItem(id: number) { this.sql.exec("UPDATE items SET available = 1 - available WHERE id = ?", id); }

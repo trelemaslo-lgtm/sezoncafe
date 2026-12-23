@@ -337,6 +337,22 @@ describe("mini app", () => {
     s.store.moveOrder(1, "rejected");
     expect(await err(a.call(user(ANN), "promo", { code: "SEZON10" }))).toBe("ok");
   }));
+  it("tugagan taom menyuda qoladi, lekin buyurtma qilinmaydi; belgilar va chek", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    const save = (x: object) => a.call(user(OWNER), "a.saveItem", { category: 1, price: 9000, description: "", ...x });
+    await save({ name: "Somsa", badges: ["new", "hot", "yolg'on"] });
+    await a.call(user(OWNER), "a.toggleItem", { id: 1 });
+    const { menu } = await a.call(user(ANN), "boot", {}) as any;
+    expect(menu[0].items).toMatchObject([{ id: 2, available: true, badges: ["hot", "new"] }, { id: 1, available: false, badges: [] }]);
+    expect(await err(a.call(user(ANN), "order", order()))).not.toBe("ok");
+    await a.call(user(OWNER), "a.toggleItem", { id: 1 });
+    await save({ id: 2, name: "Somsa", badges: [] });
+    expect(s.store.item(2)!.badges).toBe("");
+    s.calls = [];
+    await a.call(user(ANN), "order", order());
+    expect(s.to(ANN)).toContain("Xaridingiz uchun rahmat");
+  }));
   it("profil: o'zi yozgan ism saqlanadi, tarix sahifalanadi, promokodlar", () => withSim(async (s) => {
     await seeded(s);
     const a = api(s);

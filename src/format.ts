@@ -31,6 +31,15 @@ export const PAY = { cash: "💵 Naqd", card: "💳 Karta" } as const;
 export const linesText = (lines: Pick<CartLine, "name" | "price" | "qty">[]) =>
   lines.map((l) => `• ${esc(l.name)} × ${l.qty} = ${money(l.price * l.qty)}`).join("\n");
 
+/** Mijozga buyurtmadan keyin boradigan chek. */
+export function receiptText(o: Order, cafe: string): string {
+  const parts = [`🧾 <b>${esc(cafe)}</b>`, `Chek №${o.id}, ${fmtDateTime(o.created_at)}`, "", linesText(o.lines)];
+  if (o.type === "delivery") parts.push(`Yetkazish: ${o.delivery_fee ? money(o.delivery_fee) : "bepul"}`);
+  if (o.discount) parts.push(`Chegirma: −${money(o.discount)}`);
+  parts.push(`<b>Jami: ${money(o.total)}</b>`, `To'lov: ${PAY[o.pay]}`, "", "💚 <b>Xaridingiz uchun rahmat!</b> Yoqimli ishtaha!", `Buyurtma №${o.id} qabul qilinganda xabar beramiz.`);
+  return parts.join("\n");
+}
+
 export function orderText(o: Order, forAdmin: boolean): string {
   const parts = [`<b>Buyurtma №${o.id}</b> (${fmtDateTime(o.created_at)})`, ORDER_STATUS[o.status], "", linesText(o.lines)];
   if (o.type === "delivery") parts.push(`Yetkazish: ${o.delivery_fee ? money(o.delivery_fee) : "bepul"}`);

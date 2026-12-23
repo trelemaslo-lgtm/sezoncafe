@@ -8,7 +8,7 @@ Restoran uchun Telegram bot: menyu, savat, yetkazib berish yoki olib ketish, joy
 
 **Admin** (`/admin` yoki «🛠 Admin» tugmasi): buyurtma va bronlarni qabul qilish, bo'lim va taomlar (narx, tavsif, rasm, stop-list), stollar, sozlamalar (ish vaqti, yetkazish narxi, eng kam buyurtma, karta), hisobot, qabulni yoqish/o'chirish, boshqa adminlarni taklif qilish.
 
-**Mini App** (`/app/`): yuqoridagilarning hammasi ilova ko'rinishida, qo'shimcha: qidiruv, sevimlilar, promokod, belgilangan vaqtga buyurtma, buyurtmani takrorlash, bosqichlarni kuzatish, baho va fikr. Admin uchun: buyurtmalar tarixi, promokodlar, baholar, kunlik tushum, ommaviy xabar (faqat egasi). Profil: ism va telefonni tahrirlash, xaritada saqlangan manzillar, promokodlar, butun buyurtmalar tarixi. Admin xaritasi: buyurtmachilar joylashuvi (Leaflet va OpenStreetMap). Bron eslatmasi 2 soat oldin o'zi boradi.
+**Mini App** (`/app/`): yuqoridagilarning hammasi ilova ko'rinishida, qo'shimcha: qidiruv, sevimlilar, promokod, belgilangan vaqtga buyurtma, buyurtmani takrorlash, bosqichlarni kuzatish, baho va fikr. Admin uchun: buyurtmalar tarixi, promokodlar, baholar, kunlik tushum, ommaviy xabar (faqat egasi). Buyurtmadan keyin chek (ilovada va chatda). Tugagan taom menyuda «Vaqtincha tugagan» bo'lib turadi, taomlarga Best, Hot, Zo'r, Yangilik belgilari qo'yiladi. Profil: ism va telefonni tahrirlash, xaritada saqlangan manzillar, promokodlar, butun buyurtmalar tarixi. Admin xaritasi: buyurtmachilar joylashuvi (Leaflet va OpenStreetMap). Bron eslatmasi 2 soat oldin o'zi boradi.
 
 ## Ishga tushirish (Cloudflare Workers)
 

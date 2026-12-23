@@ -18,6 +18,7 @@ const PATHS = {
   back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", target: "M12 3v3M12 18v3M3 12h3M18 12h3M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z", edit: "M5 19h3L19 8l-3-3L5 16z",
   heart: "M12 20s-7.500-4.600-7.500-10.200A4.200 4.200 0 0 1 12 7.300a4.200 4.200 0 0 1 7.500 2.500C19.500 15.400 12 20 12 20z",
   star: "M12 4l2.500 5.200 5.700.8-4.100 4 1 5.700-5.100-2.700-5.100 2.700 1-5.700-4.100-4 5.700-.8z",
+  flame: "M12 3c1 3.500 5 5.500 5 10.500a5 5 0 0 1-10 0c0-2 .8-3.300 2-4.500.2 1.500.9 2.300 1.700 2.600C10.500 8.500 11 5.500 12 3z", spark: "M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z", crown: "M4 18h16M4.500 15L4 7l4.500 3.500L12 5l3.500 5.500L20 7l-.5 8z",
   plus: "M12 6v12M6 12h12", minus: "M6 12h12", pin: "M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zM12 8v4M10 10h4",
 };
 export function icon(name) {
@@ -53,20 +54,23 @@ export function fly(from, src) {
 export function celebrate(title, text) {
   const box = h("div", { className: "cheer", role: "status" }, h("div", { className: "cheerbox glass" }, pic("done", 112), h("h2", null, title), h("p", { className: "muted" }, text)));
   document.body.append(box);
-  if (!calm()) {
-    pop(box.querySelector("img"), 0.2);
-    for (let n = 0; n < 18; n++) {
-      const l = h("i", { className: "leaf", ariaHidden: "true" });
-      l.style.left = `${Math.random() * 100}%`;
-      box.append(l);
-      const turn = Math.random() * 360, side = Math.random() * 120 - 60;
-      l.animate([{ transform: `translate(0, -40px) rotate(${turn}deg)` }, { transform: `translate(${side}px, 105vh) rotate(${turn + 400}deg)` }],
-        { duration: 1700 + Math.random() * 1100, delay: Math.random() * 350, fill: "both", easing: "cubic-bezier(0.3, 0.2, 0.7, 1)" });
-    }
-  }
+  if (!calm()) pop(box.querySelector("img"), 0.2);
+  leaves(box);
   const close = () => box.isConnected && (calm() ? box.remove() : box.animate({ opacity: 0 }, { duration: 220 }).finished.finally(() => box.remove()));
   box.addEventListener("click", close);
   setTimeout(close, 2600);
+}
+/** Logotip barglari yog'ishi. */
+function leaves(box) {
+  if (calm()) return;
+  for (let n = 0; n < 18; n++) {
+    const l = h("i", { className: "leaf", ariaHidden: "true" });
+    l.style.left = `${Math.random() * 100}%`;
+    box.append(l);
+    const turn = Math.random() * 360, side = Math.random() * 120 - 60;
+    l.animate([{ transform: `translate(0, -40px) rotate(${turn}deg)` }, { transform: `translate(${side}px, 105vh) rotate(${turn + 400}deg)` }],
+      { duration: 1700 + Math.random() * 1100, delay: Math.random() * 350, fill: "both", easing: "cubic-bezier(0.3, 0.2, 0.7, 1)" }).finished.then(() => l.remove(), () => {});
+  }
 }
 
 export const money = (n) => `${String(n).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0")}\u00a0so'm`;
@@ -95,6 +99,34 @@ export function toast(text) {
 
 export const ask = (text) => new Promise((ok) =>
   tg?.isVersionAtLeast?.("6.2") ? tg.showConfirm(text, ok) : ok(window.confirm(text)));
+
+const BADGE = { best: ["Best", "crown"], hot: ["Hot", "flame"], zor: ["Zo'r", "star"], new: ["Yangilik", "spark"] };
+export const BADGE_LABELS = Object.entries(BADGE).map(([k, [label]]) => [k, label]);
+/** Taom rasmidagi belgilar. */
+export const badges = (i) => i.badges.length > 0 && h("div", { className: "badges" }, i.badges.map((k) => h("span", { className: `badge b-${k}` }, icon(BADGE[k][1]), BADGE[k][0])));
+
+/** Chek oynasi: buyurtmadan keyin va buyurtma kartasidan ochiladi. fresh: yangi buyurtma, barglar yog'adi. */
+export function receipt(o, cafe, logo, fresh) {
+  const row = (a, b, cls = "") => h("div", { className: cls }, h("dt", null, a), h("dd", null, b));
+  const sum = o.lines.reduce((n, l) => n + l.price * l.qty, 0);
+  const box = h("dialog", { className: "receipt", ariaLabel: `Chek №${o.id}` },
+    h("div", { className: "slip" }, h("div", { className: "paper" }, logo,
+      h("h2", null, "Xaridingiz uchun rahmat!"), h("p", { className: "muted small" }, fresh ? "Buyurtmangiz yuborildi. Qabul qilinganda botdan xabar keladi." : "Bizni tanlaganingizdan xursandmiz."),
+      h("dl", { className: "bill cut" }, row("Chek", `№${o.id}`), row("Vaqt", o.at), o.due && row("Tayyor bo'lsin", o.due), row("To'lov", o.pay === "cash" ? "naqd" : "karta")),
+      h("div", { className: "cut goods" }, billLines(o.lines)),
+      h("dl", { className: "bill cut" }, o.lines.length > 1 && row("Taomlar", money(sum)),
+        o.type === "delivery" && row("Yetkazish", o.delivery_fee ? money(o.delivery_fee) : "bepul"), o.discount > 0 && row(`Chegirma, ${o.promo}`, `−${money(o.discount)}`), row("Jami", money(o.total), "total")),
+      h("p", { className: "small muted wrap" }, o.type === "delivery" ? `Manzil: ${o.address}` : "Olib ketish"),
+      h("p", { className: "wish" }, "Yoqimli ishtaha!"), h("p", { className: "small muted wrap" }, [cafe.name, cafe.phone].filter(Boolean).join(", ")))),
+    h("div", { className: "row" }, button("Yopish", "primary", () => box.close())));
+  box.addEventListener("click", (e) => e.target === box && box.close());
+  box.addEventListener("close", () => box.remove());
+  // Orqaga bosilsa yoki boshqa ekran ochilsa, chek ustida qolib ketmaydi.
+  addEventListener("hashchange", () => box.open && box.close(), { once: true });
+  document.body.append(box);
+  box.showModal();
+  if (fresh) leaves(box);
+}
 
 /** Tugmani so'rov tugaguncha bloklaydi va xatoni ko'rsatadi. */
 export async function busy(btn, fn) {

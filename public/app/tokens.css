@@ -13,7 +13,7 @@
   --color-ink: #231302; --color-ink-2: #46351f; --color-muted: #655a49; --color-rule: #cfd8c6;
   --color-accent: #47703a; --color-accent-ink: #ffffff; --color-accent-soft: #dcebd1; --color-focus: #2f5a22;
   --color-error: #a52a1c; --color-success: #356128; --color-star: #b57a10;
-  --pin-new: #f0a21c; --pin-new-ink: #231302; --pin-done: #6f6656; --tiles: none; --glass: rgb(255 255 255 / 0.62); --glass-bar: rgb(255 255 255 / 0.55); --glass-solid: #fbfdf9;
+  --b-best: #231302; --b-best-ink: #ffd77a; --b-hot: #c8321b; --b-hot-ink: #ffffff; --b-zor: #f0a21c; --b-zor-ink: #231302; --b-new: #dcebd1; --b-new-ink: #1f4214; --slip: #fffdf8; --slip-ink: #231302; --slip-muted: #655a49; --slip-rule: #cbbfa9; --pin-new: #f0a21c; --pin-new-ink: #231302; --pin-done: #6f6656; --tiles: none; --glass: rgb(255 255 255 / 0.62); --glass-bar: rgb(255 255 255 / 0.55); --glass-solid: #fbfdf9;
   --glass-knob: rgb(255 255 255 / 0.84);
   --glass-edge: rgb(255 255 255 / 0.95); --glass-line: rgb(71 112 58 / 0.18); --glass-low: rgb(71 112 58 / 0.12);
   --glass-shadow: 0 10px 30px -12px rgb(35 19 2 / 0.28);

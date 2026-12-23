@@ -1,7 +1,7 @@
 import { adminScreen } from "./admin.js";
 import { preview } from "./map.js";
 import { pinScreen, profileScreen } from "./profile.js";
-import { api, ask, billLines, button, calm, celebrate, empty, field, fly, h, icon, inTelegram, money, pic, pop, radios, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
+import { api, ask, badges, billLines, button, calm, celebrate, empty, field, fly, h, icon, inTelegram, money, pic, pop, radios, receipt, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view");
@@ -10,7 +10,7 @@ export const S = { boot: null, cart: {}, form: { type: "delivery", pay: "cash", 
 
 const newKey = () => [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
 export const item = (id) => S.boot.menu.flatMap((c) => c.items).find((i) => i.id === Number(id));
-const cartLines = () => Object.entries(S.cart).map(([id, qty]) => ({ ...item(id), qty })).filter((l) => l.id && l.qty > 0);
+const cartLines = () => Object.entries(S.cart).map(([id, qty]) => ({ ...item(id), qty })).filter((l) => l.available && l.qty > 0);
 const promoOn = (sum) => S.form.promo && sum >= S.form.promo.min_order;
 const totals = () => {
   const c = S.boot.cafe;
@@ -98,7 +98,7 @@ export async function render(keepScroll = false) {
   const back = ["item", "cart"].includes(name) || (["admin", "profile"].includes(name) && rest.length > 0);
   if (tg?.BackButton) back ? tg.BackButton.show() : tg.BackButton.hide();
   drawTabs(); drawCartbar();
-  const screen = { menu: menuScreen, item: itemScreen, cart: rest[0] === "pin" ? pinScreen : cartScreen, profile: profileScreen, book: bookScreen, mine: mineScreen, admin: S.boot.admin ? adminScreen : menuScreen }[name] ?? menuScreen;
+  const screen = { menu: () => menuScreen(keepScroll), item: itemScreen, cart: rest[0] === "pin" ? pinScreen : cartScreen, profile: profileScreen, book: bookScreen, mine: mineScreen, admin: S.boot.admin ? adminScreen : menuScreen }[name] ?? menuScreen;
   const wait = keepScroll ? 0 : setTimeout(() => mine === turn && view.replaceChildren(skeleton()), 120);
   let nodes;
   try {
@@ -130,22 +130,37 @@ export async function render(keepScroll = false) {
 
 // --- Menyu ---
 /** Taom rasmi; rasm yo'q bo'lsa 3D ikonka. */
-const shot = (i, w, ht) => h("div", { className: "shot" }, i.photo ? h("img", { src: i.photo, alt: "", width: w, height: ht, loading: "lazy" }) : pic("menu", 104));
+const shot = (i, w, ht) => h("div", { className: "shot" }, i.photo ? h("img", { src: i.photo, alt: "", width: w, height: ht, loading: "lazy" }) : pic("menu", 104), badges(i), !i.available && soldOut());
+const soldOut = () => h("span", { className: "gone" }, "Vaqtincha tugagan");
 /** Katta taom kartasi. wide: butun kenglikda, tavsifi bilan. */
 function food(i, wide = false) {
-  return h("li", { className: `food glass ${wide ? "wide" : ""}` },
+  return h("li", { className: `food glass ${wide ? "wide" : ""} ${i.available ? "" : "out"}` },
     h("button", { type: "button", className: "open", onclick: () => go(`item/${i.id}`) }, shot(i, wide ? 640 : 320, wide ? 400 : 320),
       h("div", { className: "text" }, h("h3", { className: "wrap" }, i.name), i.description && h("p", { className: "small muted clamp" }, i.description), h("p", { className: "price cost" }, money(i.price)))),
-    heart(i), stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name }));
+    heart(i), i.available ? stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name }) : h("p", { className: "waiting" }, "Tez orada qaytadi"));
 }
 // Toq sonli ro'yxatda birinchi taom keng turadi, shunda oxirgi qatorda bo'sh joy qolmaydi.
 const foods = (list) => h("ul", { className: "foods" }, list.map((i, n) => food(i, n === 0 && list.length % 2 === 1)));
+/** Kartalar ekranga kirganda bir marta ko'tarilib chiqadi, rasmi esa sekin joyiga tushadi. */
+function reveal(root) {
+  if (calm()) return;
+  const io = new IntersectionObserver((es) => es.filter((e) => e.isIntersecting).forEach((e, n) => {
+    io.unobserve(e.target);
+    const o = { duration: 620, delay: Math.min(n, 5) * 70, easing: "cubic-bezier(0.16, 1, 0.3, 1)", fill: "backwards" };
+    e.target.animate([{ opacity: 0, transform: "translateY(36px) scale(0.94)" }, { opacity: 1, transform: "none" }], o);
+    e.target.querySelector(".shot > img")?.animate([{ transform: "scale(1.22)" }, { transform: "none" }], { ...o, duration: 1100 });
+    e.target.querySelectorAll(".badge").forEach((b, i) => b.animate([{ opacity: 0, transform: "translateX(-14px) scale(0.6)" }, { opacity: 1, transform: "none" }],
+      { duration: 420, delay: o.delay + 320 + i * 90, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)", fill: "backwards" }));
+  }));
+  root.querySelectorAll(".foods > li").forEach((li) => io.observe(li));
+}
 const closedNote = (c) => c.block && h("p", { className: "notice" },
   c.block === "off" ? "Hozircha buyurtma qabul qilmayapmiz. Menyuni ko'rib turishingiz mumkin." : `Hozir yopiqmiz. Buyurtmani ${c.open} dan ${c.close} gacha qabul qilamiz.`);
 
-const logo = () => h("img", { src: tg?.colorScheme === "dark" ? "./logo-dark.png" : "./logo.png", alt: "Sezon oilaviy kafe logotipi", width: 480, height: 456 });
+const logo = (dark = tg?.colorScheme === "dark") => h("img", { src: dark ? "./logo-dark.png" : "./logo.png", alt: "Sezon oilaviy kafe logotipi", width: 480, height: 456 });
 
-function menuScreen() {
+/** still: ekran shunchaki yangilanmoqda, animatsiya takrorlanmaydi. */
+function menuScreen(still) {
   const { cafe: c, menu, popular } = S.boot;
   const head = h("header", { className: "head brand" }, logo(), h("div", null, h("h1", { className: "wrap" }, c.name), h("p", { className: "muted small" }, c.open === c.close ? "Har kuni, 24 soat" : `Har kuni ${c.open}–${c.close}`),
     c.address && h("p", { className: "muted small wrap" }, c.address), c.phone && h("p", { className: "small" }, h("a", { href: `tel:${c.phone}` }, c.phone))));
@@ -173,6 +188,7 @@ function menuScreen() {
     body.replaceChildren(...[
       top.length >= 3 && h("section", { className: "section" }, h("h2", null, "Ko'p buyurtma qilinadi"), h("ul", { className: "strip" }, top.map((i) => food(i)))),
       chips, ...sections].filter(Boolean));
+    if (!still) reveal(body);
     if (!chips) return;
     spy = new IntersectionObserver((es) => {
       const hit = es.find((e) => e.isIntersecting);
@@ -193,9 +209,9 @@ function itemScreen(id) {
   const i = item(id);
   if (!i) return [empty("Taom topilmadi", "U menyudan olingan bo'lishi mumkin.", button("Menyuga qaytish", "primary", () => go("menu")))];
   return [
-    h("div", { className: "stage" }, i.photo ? h("img", { className: "cover", src: i.photo, alt: i.name, width: 640, height: 640 }) : h("div", { className: "cover shot" }, pic("menu", 190, "float")),
+    h("div", { className: `stage ${i.available ? "" : "out"}` }, i.photo ? h("img", { className: "cover", src: i.photo, alt: i.name, width: 640, height: 640 }) : h("div", { className: "cover shot" }, pic("menu", 190, "float")), badges(i),
       h("section", { className: "sheet glass" }, h("div", { className: "split" }, h("h1", { className: "wrap" }, i.name), heart(i)), i.description && h("p", { className: "wrap" }, i.description),
-        h("div", { className: "split" }, h("strong", { className: "price" }, money(i.price)), stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name })))),
+        h("div", { className: "split" }, h("strong", { className: "price" }, money(i.price)), i.available ? stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name }) : h("span", { className: "gone" }, "Vaqtincha tugagan")))),
     button("Menyuga qaytish", "quiet block", () => go("menu")),
   ];
 }
@@ -280,8 +296,8 @@ function cartScreen() {
       S.cart = {}; Object.assign(f, { key: null, comment: "", promo: null, code: "", due: "" });
       reload().catch(() => {});
       tg?.HapticFeedback?.notificationOccurred?.("success");
-      go("mine");
-      celebrate(`Buyurtma №${o.id} yuborildi`, "Qabul qilinganda botdan xabar keladi.");
+      await new Promise((ok) => { addEventListener("hashchange", ok, { once: true }); go("mine"); });
+      showReceipt(o, true);
     } catch (e) {
       // 409: narx yoki mavjudlik o'zgargan, yangi hisobni ko'rsatamiz.
       if (e.status === 409) { await reload(); render(true); }
@@ -384,7 +400,7 @@ function rate(o) {
 }
 async function repeat(o) {
   await reload();
-  const ok = o.lines.filter((l) => item(l.item_id));
+  const ok = o.lines.filter((l) => item(l.item_id)?.available);
   if (!ok.length) return toast("Bu taomlar hozir menyuda yo'q.");
   for (const l of ok) setQty(l.item_id, l.qty);
   if (ok.length < o.lines.length) toast("Ba'zi taomlar hozir yo'q, qolganlari savatga qo'shildi.");
@@ -396,12 +412,13 @@ const cancel = (method, id, q) => button("Bekor qilish", "danger", async () => {
   if (!(await ask(q))) return;
   try { await api(method, { id }); } finally { render(true); }
 });
+const showReceipt = (o, fresh = false) => receipt(o, S.boot.cafe, logo(false), fresh);
 export const customerOrder = (o) => h("article", { className: "card glass" },
   h("header", null, h("h3", null, `№${o.id}`), tag(o)), track(o), billLines(o.lines),
   h("p", { className: "small muted wrap" }, `${o.at}, ${o.type === "delivery" ? o.address : "olib ketish"}`), o.due && h("p", { className: "small" }, `Vaqti: ${o.due}`),
   h("dl", { className: "bill" }, o.discount > 0 && h("div", null, h("dt", null, `Chegirma, ${o.promo}`), h("dd", null, `−${money(o.discount)}`)), h("div", null, h("dt", null, "Jami"), h("dd", null, money(o.total)))),
   o.stars ? stars(o.stars) : o.status === "done" && rate(o),
-  h("div", { className: "row" }, button("Yana buyurtma qilish", "quiet", () => repeat(o)), o.canCancel && cancel("cancelOrder", o.id, `Buyurtma №${o.id} bekor qilinsinmi?`)));
+  h("div", { className: "row" }, button("Yana buyurtma qilish", "quiet", () => repeat(o)), button("Chek", "quiet", () => showReceipt(o)), o.canCancel && cancel("cancelOrder", o.id, `Buyurtma №${o.id} bekor qilinsinmi?`)));
 async function mineScreen() {
   const { orders, bookings } = await api("mine");
   if (!orders.length && !bookings.length) return [empty("Hali buyurtma yo'q", "Buyurtma va bronlaringiz holati shu yerda ko'rinadi.", button("Menyuni ochish", "primary", () => go("menu")), "mine")];

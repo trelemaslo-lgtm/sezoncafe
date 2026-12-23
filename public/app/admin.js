@@ -1,6 +1,6 @@
 import { isOwner, reload, render, S } from "./app.js";
 import { mapBox, marker, picker, TASHKENT } from "./map.js";
-import { api, ask, billLines, button, empty, field, h, icon, money, pic, radios, stars, stepper, tag, tg, toast, toggle } from "./lib.js";
+import { api, ask, BADGE_LABELS, billLines, button, empty, field, h, icon, money, pic, radios, stars, stepper, tag, tg, toast, toggle } from "./lib.js";
 
 const TITLES = Object.fromEntries([["orders", "Buyurtmalar"], ["bookings", "Bronlar"], ["menu", "Menyu"], ["stats", "Hisobot"], ["history", "Tarix"], ["reviews", "Baholar"], ["promos", "Promokodlar"], ["tables", "Stollar"], ["settings", "Sozlamalar"], ["news", "Xabar"], ["admins", "Adminlar"], ["map", "Xarita"]]);
 /** Ichki bo'lim nomi -> 3D ikonka. */
@@ -158,8 +158,9 @@ async function menu(mode, id) {
       h("ul", { className: "rows" }, c.items.map((i) => {
         const li = h("li", { className: `item ${i.available ? "" : "off"}` },
           i.photo ? h("img", { src: i.photo, alt: "", width: 52, height: 52, loading: "lazy" }) : pic("menu", 52, "ghost"),
-          h("button", { type: "button", className: "open", onclick: () => go(`menu/item/${i.id}`) }, h("h3", { className: "wrap" }, i.name), h("p", { className: "price small muted" }, money(i.price))),
-          toggle(`${i.name}: sotuvda`, i.available, async (v) => { await api("a.toggleItem", { id: i.id }); li.classList.toggle("off", !v); await reload(); }));
+          h("button", { type: "button", className: "open", onclick: () => go(`menu/item/${i.id}`) }, h("h3", { className: "wrap" }, i.name), h("p", { className: "small muted" }, i.available ? money(i.price) : "Vaqtincha tugagan")),
+          button(i.available ? "To'xtatish" : "Sotuvga", i.available ? "quiet" : "primary", async () => { await act("a.toggleItem", { id: i.id }); await reload(); },
+            { ariaLabel: `${i.name}: ${i.available ? "vaqtincha to'xtatish" : "sotuvga qaytarish"}` }));
         return li;
       })),
       h("div", { className: "row" }, button([icon("plus"), "Taom qo'shish"], "grow", () => go(`menu/new/${c.id}`)), button([icon("edit"), "Bo'lim"], "quiet", () => go(`menu/cat/${c.id}`), { ariaLabel: `${c.name}: bo'limni tahrirlash` })))),
@@ -195,12 +196,15 @@ async function shrink(file) {
   return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("blob"))), "image/jpeg", 0.85));
 }
 function itemForm(cats, mode, id) {
-  const i = mode === "item" ? cats.flatMap((c) => c.items).find((x) => x.id === id) : { category_id: id, name: "", price: "", description: "", photo: null };
+  const i = mode === "item" ? cats.flatMap((c) => c.items).find((x) => x.id === id) : { category_id: id, name: "", price: "", description: "", photo: null, badges: [] };
   if (!i) return [empty("Taom topilmadi", "U o'chirilgan bo'lishi mumkin.")];
   let file = null, drop = false, saved = i.id ?? null;
   const name = h("input", { type: "text", name: "name", maxLength: 60, value: i.name });
   const price = h("input", { type: "text", name: "price", inputMode: "numeric", placeholder: "25000", value: String(i.price) });
   const desc = h("textarea", { name: "description", maxLength: 700, placeholder: "Tarkibi, og'irligi", value: i.description });
+  const marks = new Set(i.badges);
+  const badgePick = h("fieldset", null, h("legend", null, "Belgilar"), h("div", { className: "marks" }, BADGE_LABELS.map(([k, l]) =>
+    h("label", { className: "opt" }, h("input", { type: "checkbox", name: "badge", value: k, checked: marks.has(k), onchange: (e) => { e.target.checked ? marks.add(k) : marks.delete(k); } }), l))));
   const img = h("img", { className: "photo", alt: "Taom rasmi", width: 640, height: 480, hidden: !i.photo });
   if (i.photo) img.src = i.photo;
   const input = h("input", { type: "file", name: "photo", accept: "image/*", onchange: async () => {
@@ -211,13 +215,13 @@ function itemForm(cats, mode, id) {
   return [
     h("section", { className: "form glass" }, img, field("Rasm", input),
     i.photo && button("Rasmni olib tashlash", "quiet", () => { file = null; drop = true; img.hidden = true; }),
-    field("Nomi", name), field("Narxi, so'm", price), field("Tavsif", desc)),
+    field("Nomi", name), field("Narxi, so'm", price), field("Tavsif", desc), badgePick),
     button("Saqlash", "primary block", async () => {
       const p = Number(price.value.replace(/[\s.,]/g, ""));
       if (!name.value.trim()) { name.focus(); return toast("Nomini yozing."); }
       if (!Number.isInteger(p) || p < 1) { price.focus(); return toast("Narxini raqam bilan yozing."); }
       // Rasm yuklanmay qolsa, qayta bosish yangi taom ochmasin: birinchi saqlangan id ishlatiladi.
-      saved = await api("a.saveItem", { id: saved, category: i.category_id, name: name.value, price: p, description: desc.value, dropPhoto: drop });
+      saved = await api("a.saveItem", { id: saved, category: i.category_id, name: name.value, price: p, description: desc.value, badges: [...marks], dropPhoto: drop });
       if (file) await api(`photo/${saved}`, file);
       await reload(); toast("Saqlandi."); go("menu");
     }),
