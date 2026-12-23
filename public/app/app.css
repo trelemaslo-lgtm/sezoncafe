@@ -431,3 +431,13 @@ fieldset { margin-inline: 0; padding: 0; border: 0; min-width: 0; }
 .talk > li + li { border-top: 1px solid var(--color-rule); }
 .talk p { white-space: pre-line; overflow-wrap: anywhere; }
 .talk .tag { margin-inline-start: var(--space-2xs); }
+
+/* Yon tomonga suriladigan taom qatorlari */
+.shelf { margin-bottom: var(--space-sm); }
+.section .shelf h2 { margin-bottom: 0; }
+.shelf .all { flex: none; min-height: 44px; padding-inline: var(--space-sm); font-size: var(--text-sm); white-space: nowrap; }
+.slide { position: relative; }
+.nudge { display: none; position: absolute; inset: 72px auto auto -8px; z-index: 1; border: 1px solid var(--glass-line); background: var(--color-paper-hi); color: var(--color-ink); box-shadow: var(--glass-shadow); }
+.nudge.next { inset: 72px -8px auto auto; }
+.held { scroll-snap-type: none; cursor: grabbing; user-select: none; }
+@media (hover: hover) and (pointer: fine) { .nudge:not([hidden]) { display: grid; } .strip { cursor: grab; } }

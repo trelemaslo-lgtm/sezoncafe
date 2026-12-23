@@ -2,7 +2,7 @@ import { adminScreen } from "./admin.js";
 import { preview } from "./map.js";
 import { postsScreen } from "./posts.js";
 import { pinScreen, profileScreen } from "./profile.js";
-import { api, ask, badges, billLines, button, calm, celebrate, empty, field, fly, h, icon, inTelegram, money, pic, place, pop, radios, receipt, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
+import { api, ask, badges, billLines, button, calm, celebrate, dragRows, empty, field, fly, h, icon, inTelegram, money, pic, place, pop, radios, receipt, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
 
 const $ = (id) => document.getElementById(id);
 const view = $("view");
@@ -159,29 +159,52 @@ function cost(i) {
 function adder(i) {
   if (!i.options.length) return stepper(S.cart[i.id] ?? 0, (q, from) => setQty(i.id, q, from), { label: i.name });
   const n = cartLines().filter((l) => l.id === i.id).reduce((a, l) => a + l.qty, 0);
-  return h("button", { type: "button", className: "btn primary choose", onclick: () => go(`item/${i.id}`) }, n ? `Tanlash, savatda ${n} ta` : "Tanlash");
+  return h("button", { type: "button", className: "btn primary choose", onclick: () => { leaveMenu(); go(`item/${i.id}`); } }, n ? `Tanlash, savatda ${n} ta` : "Tanlash");
 }
 /** Katta taom kartasi. wide: butun kenglikda, tavsifi bilan. */
 function food(i, wide = false) {
   return h("li", { className: `food glass ${wide ? "wide" : ""} ${i.available ? "" : "out"}` },
-    h("button", { type: "button", className: "open", onclick: () => go(`item/${i.id}`) }, shot(i, wide ? 640 : 320, wide ? 400 : 320),
+    h("button", { type: "button", className: "open", onclick: () => { leaveMenu(); go(`item/${i.id}`); } }, shot(i, wide ? 640 : 320, wide ? 400 : 320),
       h("div", { className: "text" }, h("h3", { className: "wrap" }, i.name), (i.description || i.parts.length > 0) && h("p", { className: "small muted clamp" }, i.description || partsText(i)), cost(i))),
     heart(i), i.available ? adder(i) : h("p", { className: "waiting" }, "Tez orada qaytadi"));
 }
 // Toq sonli ro'yxatda birinchi taom keng turadi, shunda oxirgi qatorda bo'sh joy qolmaydi.
 const foods = (list) => h("ul", { className: "foods" }, list.map((i, n) => food(i, n === 0 && list.length % 2 === 1)));
+/** Taom sahifasidan qaytganda menyu avvalgi joyida ochiladi. */
+let menuAt = null;
+const opened = new Set(); // to'liq yoyilgan bo'limlar
+const strips = () => [...view.querySelectorAll(".strip")];
+const leaveMenu = () => { menuAt = { y: scrollY, rows: strips().map((s) => s.scrollLeft) }; };
+/** Bo'lim: uch va undan ko'p taom yon tomonga suriladigan qatorda turadi, "Hammasi" bosilsa yoyiladi. key: null bo'lsa yoyilmaydi. */
+function shelf(title, list, key, id) {
+  if (list.length < 3) return h("section", { className: "section", id }, h("h2", { className: "wrap" }, title), foods(list));
+  const body = h("div", { className: "slide" }), all = h("button", { type: "button", className: "btn quiet all" });
+  const draw = () => {
+    const open = opened.has(key), row = open ? foods(list) : h("ul", { className: "strip" }, list.map((i) => food(i)));
+    const step = (d) => row.scrollBy({ left: d * Math.max(row.clientWidth * 0.8, 240), behavior: calm() ? "auto" : "smooth" });
+    // Sichqoncha bilan ishlaydiganlar uchun chetdagi tugmalar; boradigan joy qolmasa yashirinadi.
+    const [prev, next] = [["back", -1, "oldingi taomlar"], ["next", 1, "keyingi taomlar"]].map(([i, d, l]) => h("button", { type: "button", className: `iconbtn nudge ${i}`, ariaLabel: `${title}: ${l}`, onclick: () => step(d) }, icon(i)));
+    const ends = () => { prev.hidden = row.scrollLeft < 8; next.hidden = row.scrollLeft > row.scrollWidth - row.clientWidth - 8; };
+    if (!open) { row.addEventListener("scroll", ends, { passive: true }); new ResizeObserver(ends).observe(row); }
+    all.textContent = open ? "Yig'ish" : `Hammasi, ${list.length} ta`; all.setAttribute("aria-expanded", String(open));
+    body.replaceChildren(row, ...(open ? [] : [prev, next]));
+  };
+  all.addEventListener("click", () => { opened.has(key) ? opened.delete(key) : opened.add(key); draw(); });
+  draw();
+  return h("section", { className: "section", id }, h("div", { className: "split shelf" }, h("h2", { className: "wrap" }, title), key != null && all), body);
+}
 /** Kartalar ekranga kirganda bir marta ko'tarilib chiqadi, rasmi esa sekin joyiga tushadi. */
 function reveal(root) {
   if (calm()) return;
   const io = new IntersectionObserver((es) => es.filter((e) => e.isIntersecting).forEach((e, n) => {
     io.unobserve(e.target);
     const o = { duration: 620, delay: Math.min(n, 5) * 70, easing: "cubic-bezier(0.16, 1, 0.3, 1)", fill: "backwards" };
-    e.target.animate([{ opacity: 0, transform: "translateY(36px) scale(0.94)" }, { opacity: 1, transform: "none" }], o);
+    e.target.animate([{ opacity: 0, transform: e.target.parentElement.matches(".strip") ? "translateX(36px) scale(0.94)" : "translateY(36px) scale(0.94)" }, { opacity: 1, transform: "none" }], o);
     e.target.querySelector(".shot > img")?.animate([{ transform: "scale(1.22)" }, { transform: "none" }], { ...o, duration: 1100 });
     e.target.querySelectorAll(".badge").forEach((b, i) => b.animate([{ opacity: 0, transform: "translateX(-14px) scale(0.6)" }, { opacity: 1, transform: "none" }],
       { duration: 420, delay: o.delay + 320 + i * 90, easing: "cubic-bezier(0.34, 1.56, 0.64, 1)", fill: "backwards" }));
   }));
-  root.querySelectorAll(".foods > li").forEach((li) => io.observe(li));
+  root.querySelectorAll(".foods > li, .strip > li").forEach((li) => io.observe(li));
 }
 const closedNote = (c) => c.block && h("p", { className: "notice" },
   c.block === "off" ? "Hozircha buyurtma qabul qilmayapmiz. Menyuni ko'rib turishingiz mumkin." : `Hozir yopiqmiz. Buyurtmani ${c.open} dan ${c.close} gacha qabul qilamiz.`);
@@ -209,15 +232,15 @@ function menuScreen(still) {
       return;
     }
     const top = popular.map(item).filter(Boolean);
-    const sections = menu.map((c) => h("section", { className: "section", id: `cat-${c.id}` }, h("h2", { className: "wrap" }, c.name), foods(c.items)));
+    const sections = menu.map((c) => shelf(c.name, c.items, c.id, `cat-${c.id}`));
     const chips = menu.length > 1 && h("div", { className: "chips glass lens" }, menu.map((c, n) => h("button", {
       type: "button", className: "chip", "aria-current": String(n === 0),
       onclick: () => $(`cat-${c.id}`).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }),
     }, c.name)));
     body.replaceChildren(...[
-      top.length >= 3 && h("section", { className: "section" }, h("h2", null, "Ko'p buyurtma qilinadi"), h("ul", { className: "strip" }, top.map((i) => food(i)))),
+      top.length >= 3 && shelf("Ko'p buyurtma qilinadi", top, null),
       chips, ...sections].filter(Boolean));
-    if (!still) reveal(body);
+    if (!still && !menuAt) reveal(body);
     if (!chips) return;
     spy = new IntersectionObserver((es) => {
       const hit = es.find((e) => e.isIntersecting);
@@ -231,6 +254,9 @@ function menuScreen(still) {
   const fav = h("button", { type: "button", className: "iconbtn glass", "aria-pressed": String(S.onlyFav), ariaLabel: "Faqat sevimlilar", onclick: () => { S.onlyFav = !S.onlyFav; fav.setAttribute("aria-pressed", String(S.onlyFav)); draw(); } }, icon("heart"));
   const search = h("div", { className: "search split" }, h("input", { type: "search", name: "q", ariaLabel: "Taom qidirish", placeholder: "Taom qidirish", value: S.query, oninput: (e) => { S.query = e.target.value; draw(); } }), fav);
   draw();
+  const at = menuAt ?? (still ? { y: null, rows: strips().map((s) => s.scrollLeft) } : null);
+  menuAt = null;
+  if (at) requestAnimationFrame(() => { strips().forEach((s, n) => { s.scrollLeft = at.rows[n] ?? 0; }); if (at.y != null) scrollTo(0, at.y); });
   return [head, S.boot.table && h("p", { className: "notice table" }, h("strong", null, S.boot.table), " Buyurtmangizni shu stolga olib kelamiz."), closedNote(c), search, body];
 }
 
@@ -517,6 +543,7 @@ async function start() {
     return;
   }
   addEventListener("hashchange", () => render());
+  dragRows();
   // Uzoq vaqt fonda turgan bo'lsa, narx va stop-list yangilanadi.
   let seen = Date.now();
   document.addEventListener("visibilitychange", async () => {

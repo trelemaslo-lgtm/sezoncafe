@@ -32,6 +32,33 @@ export function icon(name) {
   return s;
 }
 
+/** Yon tomonga suriladigan qatorlarni sichqoncha bilan ham ushlab surish mumkin (barmoq bilan surishni brauzer o'zi bajaradi). */
+export function dragRows() {
+  let row, x, left, moved, last, speed;
+  addEventListener("pointerdown", (e) => {
+    moved = false;
+    row = e.pointerType === "mouse" && e.button === 0 ? e.target.closest?.(".strip, .days, .chips, .mapcards") : null;
+    if (row) { x = last = e.clientX; left = row.scrollLeft; speed = 0; }
+  });
+  addEventListener("pointermove", (e) => {
+    if (!row) return;
+    if (!moved && Math.abs(e.clientX - x) > 6) { moved = true; row.classList.add("held"); }
+    if (moved) { row.scrollLeft = left - (e.clientX - x); speed = last - e.clientX; last = e.clientX; }
+  });
+  const drop = () => {
+    if (row && moved) {
+      const r = row;
+      r.scrollBy({ left: speed * 12, behavior: calm() ? "auto" : "smooth" });
+      setTimeout(() => r.classList.remove("held"), 450);
+    }
+    row = null;
+  };
+  addEventListener("pointerup", drop); addEventListener("pointercancel", drop);
+  // Surish tugaganda ostidagi taom bexosdan ochilib yoki savatga tushib qolmaydi.
+  addEventListener("click", (e) => { if (moved) { moved = false; e.preventDefault(); e.stopPropagation(); } }, true);
+  addEventListener("dragstart", (e) => { if (row) e.preventDefault(); });
+}
+
 /** 3D ikonka (public/app/icons). */
 export const pic = (name, size, cls = "") => h("img", { className: `pic3d ${cls}`, src: `./icons/${name}.webp`, alt: "", width: size, height: size });
 
