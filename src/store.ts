@@ -1,0 +1,330 @@
+import { bookingSlots, isOpenAt, MINUTE } from "./time";
+
+export type Role = "owner" | "admin" | "staff";
+export type OrderStatus = "new" | "accepted" | "cooking" | "delivering" | "ready" | "done" | "rejected" | "cancelled";
+export type BookingStatus = "new" | "confirmed" | "done" | "no_show" | "rejected" | "cancelled";
+export type OrderType = "delivery" | "pickup";
+export type Pay = "cash" | "card";
+
+export interface User { id: number; name: string; phone: string | null }
+export interface Category { id: number; name: string; visible: number }
+export interface Item {
+  id: number; category_id: number; name: string; price: number; description: string; photo: string | null; available: number;
+}
+export interface CartLine { item_id: number; name: string; price: number; qty: number }
+export interface Order {
+  id: number; user_id: number; user_name: string; phone: string; type: OrderType; address: string; lat: number | null;
+  lon: number | null; comment: string; pay: Pay; lines: CartLine[]; delivery_fee: number; total: number;
+  status: OrderStatus; created_at: number;
+}
+export interface Table { id: number; name: string; seats: number }
+export interface Booking {
+  id: number; user_id: number; user_name: string; phone: string; starts_at: number; ends_at: number; guests: number;
+  comment: string; table_id: number | null; table_name: string | null; status: BookingStatus; created_at: number;
+}
+
+export interface OrderState {
+  k: "order"; step: "type" | "phone" | "address" | "comment" | "pay" | "confirm";
+  type?: OrderType; phone?: string; address?: string; lat?: number; lon?: number; comment?: string; pay?: Pay; total?: number;
+}
+export interface BookState {
+  k: "book"; step: "date" | "time" | "guests" | "phone" | "comment" | "confirm";
+  day?: number; at?: number; guests?: number; phone?: string; comment?: string;
+}
+export interface AdminState { k: "adm"; field: string; id?: number; name?: string }
+export type State = OrderState | BookState | AdminState;
+
+export const DEFAULTS = {
+  name: "Sezon cafe",
+  phone: "",
+  address: "",
+  open_time: "10:00",
+  close_time: "23:00",
+  delivery_fee: "15000",
+  free_from: "0",
+  min_order: "0",
+  booking_minutes: "120",
+  card: "",
+  orders_open: "1",
+  bookings_open: "1",
+};
+export type SettingKey = keyof typeof DEFAULTS;
+
+// Har bir element bir marta, tartib bilan bajariladi. Eskisini o'zgartirmang, oxiriga yangisini qo'shing.
+const MIGRATIONS = [
+  `CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT, state TEXT, created_at INTEGER NOT NULL);
+   CREATE TABLE staff (user_id INTEGER PRIMARY KEY REFERENCES users(id), role TEXT NOT NULL CHECK (role IN ('owner','admin','staff')));
+   CREATE TABLE invites (token TEXT PRIMARY KEY, role TEXT NOT NULL, expires_at INTEGER NOT NULL);
+   CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+   CREATE TABLE categories (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, visible INTEGER NOT NULL DEFAULT 1);
+   CREATE TABLE items (id INTEGER PRIMARY KEY AUTOINCREMENT, category_id INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE,
+     name TEXT NOT NULL, price INTEGER NOT NULL, description TEXT NOT NULL DEFAULT '', photo TEXT, available INTEGER NOT NULL DEFAULT 1);
+   CREATE INDEX items_category ON items(category_id);
+   CREATE TABLE cart (user_id INTEGER NOT NULL, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+     qty INTEGER NOT NULL, PRIMARY KEY (user_id, item_id));
+   CREATE TABLE orders (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), phone TEXT NOT NULL,
+     type TEXT NOT NULL, address TEXT NOT NULL, lat REAL, lon REAL, comment TEXT NOT NULL, pay TEXT NOT NULL,
+     lines TEXT NOT NULL, delivery_fee INTEGER NOT NULL, total INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'new', created_at INTEGER NOT NULL);
+   CREATE INDEX orders_user ON orders(user_id);
+   CREATE INDEX orders_created ON orders(created_at);
+   CREATE INDEX orders_status ON orders(status);
+   CREATE TABLE tables (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, seats INTEGER NOT NULL);
+   CREATE TABLE bookings (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), phone TEXT NOT NULL,
+     starts_at INTEGER NOT NULL, ends_at INTEGER NOT NULL, guests INTEGER NOT NULL, comment TEXT NOT NULL,
+     table_id INTEGER REFERENCES tables(id) ON DELETE SET NULL, status TEXT NOT NULL DEFAULT 'new', created_at INTEGER NOT NULL);
+   CREATE INDEX bookings_user ON bookings(user_id);
+   CREATE INDEX bookings_starts ON bookings(starts_at);`,
+];
+
+/** Buyurtma holatlari qaysi holatga o'tishi mumkin. */
+export function nextOrderStatuses(o: Pick<Order, "status" | "type">): OrderStatus[] {
+  switch (o.status) {
+    case "new": return ["accepted", "rejected"];
+    case "accepted": return ["cooking", "cancelled"];
+    case "cooking": return [o.type === "delivery" ? "delivering" : "ready", "cancelled"];
+    case "delivering": case "ready": return ["done", "cancelled"];
+    default: return [];
+  }
+}
+export function nextBookingStatuses(s: BookingStatus): BookingStatus[] {
+  if (s === "new") return ["confirmed", "rejected"];
+  if (s === "confirmed") return ["done", "no_show", "cancelled"];
+  return [];
+}
+
+/**
+ * Barcha ma'lumot va biznes qoidalari shu yerda, Telegram'ga bog'liq emas:
+ * keyin xodimlar sahifasi ham xuddi shu metodlarni chaqiradi.
+ * Metodlar sinxron, shuning uchun har biri atomar bajariladi.
+ */
+export class Store {
+  private sql: SqlStorage;
+  constructor(private storage: DurableObjectStorage, private now: () => number = Date.now) {
+    this.sql = storage.sql;
+    this.migrate();
+  }
+
+  clock = () => this.now();
+
+  private migrate() {
+    this.sql.exec("CREATE TABLE IF NOT EXISTS _migrations (id INTEGER PRIMARY KEY)");
+    const done = this.one<{ n: number }>("SELECT count(*) n FROM _migrations")!.n;
+    MIGRATIONS.slice(done).forEach((m, i) =>
+      this.storage.transactionSync(() => {
+        this.sql.exec(m);
+        this.sql.exec("INSERT INTO _migrations VALUES (?)", done + i + 1);
+      }),
+    );
+  }
+
+  private all<T>(q: string, ...p: unknown[]): T[] {
+    return this.sql.exec(q, ...p).toArray() as T[];
+  }
+  private one<T>(q: string, ...p: unknown[]): T | undefined {
+    return this.all<T>(q, ...p)[0];
+  }
+
+  // --- Foydalanuvchi va holat ---
+  touchUser(id: number, name: string) {
+    this.sql.exec(
+      "INSERT INTO users (id, name, created_at) VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET name = excluded.name WHERE name <> excluded.name",
+      id, name, this.now());
+  }
+  user = (id: number) => this.one<User>("SELECT id, name, phone FROM users WHERE id = ?", id);
+  setPhone(id: number, phone: string) { this.sql.exec("UPDATE users SET phone = ? WHERE id = ?", phone, id); }
+  state(id: number): State | null {
+    const s = this.one<{ state: string | null }>("SELECT state FROM users WHERE id = ?", id)?.state;
+    return s ? JSON.parse(s) : null;
+  }
+  setState(id: number, s: State | null) {
+    this.sql.exec("UPDATE users SET state = ? WHERE id = ?", s && JSON.stringify(s), id);
+  }
+
+  // --- Sozlamalar ---
+  settings(): Record<SettingKey, string> {
+    const rows = this.all<{ key: string; value: string }>("SELECT key, value FROM settings");
+    return { ...DEFAULTS, ...Object.fromEntries(rows.map((r) => [r.key, r.value])) };
+  }
+  setSetting(key: SettingKey, value: string) {
+    this.sql.exec("INSERT INTO settings VALUES (?,?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", key, value);
+  }
+
+  // --- Xodimlar ---
+  role = (id: number) => this.one<{ role: Role }>("SELECT role FROM staff WHERE user_id = ?", id)?.role;
+  isAdmin(id: number) { const r = this.role(id); return r === "owner" || r === "admin"; }
+  hasOwner = () => !!this.one("SELECT 1 FROM staff WHERE role = 'owner'");
+  admins = () => this.all<{ id: number; name: string; role: Role }>(
+    "SELECT u.id, u.name, s.role FROM staff s JOIN users u ON u.id = s.user_id WHERE s.role IN ('owner','admin') ORDER BY s.role DESC, u.name");
+  claimOwner(id: number): boolean {
+    if (this.hasOwner()) return false;
+    this.sql.exec("INSERT INTO staff VALUES (?, 'owner') ON CONFLICT(user_id) DO UPDATE SET role = 'owner'", id);
+    return true;
+  }
+  createInvite(role: "admin" | "staff"): string {
+    const token = crypto.randomUUID().replaceAll("-", "");
+    this.sql.exec("INSERT INTO invites VALUES (?,?,?)", token, role, this.now() + 24 * 60 * MINUTE);
+    return token;
+  }
+  useInvite(id: number, token: string): Role | null {
+    const inv = this.one<{ role: Role }>("SELECT role FROM invites WHERE token = ? AND expires_at > ?", token, this.now());
+    if (!inv || this.isAdmin(id)) return null;
+    this.sql.exec("DELETE FROM invites WHERE token = ? OR expires_at <= ?", token, this.now());
+    this.sql.exec("INSERT INTO staff VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET role = excluded.role", id, inv.role);
+    return inv.role;
+  }
+  removeStaff(id: number) { this.sql.exec("DELETE FROM staff WHERE user_id = ? AND role <> 'owner'", id); }
+
+  // --- Menyu ---
+  categories = (onlyVisible: boolean) => this.all<Category>(
+    onlyVisible
+      ? "SELECT * FROM categories c WHERE visible = 1 AND EXISTS (SELECT 1 FROM items WHERE category_id = c.id AND available = 1) ORDER BY id"
+      : "SELECT * FROM categories ORDER BY id");
+  category = (id: number) => this.one<Category>("SELECT * FROM categories WHERE id = ?", id);
+  addCategory = (name: string) => this.one<Category>("INSERT INTO categories (name) VALUES (?) RETURNING *", name)!;
+  renameCategory(id: number, name: string) { this.sql.exec("UPDATE categories SET name = ? WHERE id = ?", name, id); }
+  toggleCategory(id: number) { this.sql.exec("UPDATE categories SET visible = 1 - visible WHERE id = ?", id); }
+  deleteCategory(id: number) { this.sql.exec("DELETE FROM categories WHERE id = ?", id); }
+  items = (cat: number, onlyAvailable: boolean) =>
+    this.all<Item>(`SELECT * FROM items WHERE category_id = ? ${onlyAvailable ? "AND available = 1" : ""} ORDER BY id`, cat);
+  item = (id: number) => this.one<Item>("SELECT * FROM items WHERE id = ?", id);
+  /** Mijoz hozir buyurtma qila oladigan taom. */
+  orderable = (id: number) => this.one<Item>(
+    "SELECT i.* FROM items i JOIN categories c ON c.id = i.category_id WHERE i.id = ? AND i.available = 1 AND c.visible = 1", id);
+  addItem = (cat: number, name: string, price: number) =>
+    this.one<Item>("INSERT INTO items (category_id, name, price) VALUES (?,?,?) RETURNING *", cat, name, price)!;
+  updateItem(id: number, f: "name" | "price" | "description" | "photo", v: string | number | null) {
+    this.sql.exec(`UPDATE items SET ${f} = ? WHERE id = ?`, v, id);
+  }
+  toggleItem(id: number) { this.sql.exec("UPDATE items SET available = 1 - available WHERE id = ?", id); }
+  deleteItem(id: number) { this.sql.exec("DELETE FROM items WHERE id = ?", id); }
+
+  // --- Savat ---
+  cart = (user: number) => this.all<CartLine>(
+    `SELECT i.id item_id, i.name, i.price, c.qty FROM cart c JOIN items i ON i.id = c.item_id JOIN categories k ON k.id = i.category_id
+     WHERE c.user_id = ? AND i.available = 1 AND k.visible = 1 ORDER BY i.category_id, i.id`, user);
+  changeCart(user: number, item: number, delta: number): number {
+    const cur = this.one<{ qty: number }>("SELECT qty FROM cart WHERE user_id = ? AND item_id = ?", user, item)?.qty ?? 0;
+    if (delta > 0 && !this.orderable(item)) return cur;
+    const qty = Math.min(50, Math.max(0, cur + delta));
+    if (qty) this.sql.exec("INSERT INTO cart VALUES (?,?,?) ON CONFLICT DO UPDATE SET qty = excluded.qty", user, item, qty);
+    else this.sql.exec("DELETE FROM cart WHERE user_id = ? AND item_id = ?", user, item);
+    return qty;
+  }
+  clearCart(user: number) { this.sql.exec("DELETE FROM cart WHERE user_id = ?", user); }
+
+  totals(lines: CartLine[], type: OrderType) {
+    const s = this.settings();
+    const sum = lines.reduce((a, l) => a + l.price * l.qty, 0);
+    const freeFrom = Number(s.free_from);
+    const fee = type === "delivery" && !(freeFrom > 0 && sum >= freeFrom) ? Number(s.delivery_fee) : 0;
+    return { sum, fee, total: sum + fee };
+  }
+  /** Buyurtma berishga to'sqinlik; null bo'lsa mumkin. */
+  orderBlock(): "off" | "closed" | null {
+    const s = this.settings();
+    if (s.orders_open !== "1") return "off";
+    return isOpenAt(this.now(), s.open_time, s.close_time) ? null : "closed";
+  }
+
+  // --- Buyurtmalar ---
+  private toOrder = (r: any): Order => ({ ...r, lines: JSON.parse(r.lines) });
+  private static ORDER = "SELECT o.*, u.name user_name FROM orders o JOIN users u ON u.id = o.user_id";
+  createOrder(user: number, s: Required<Pick<OrderState, "type" | "phone" | "pay">> & OrderState): Order {
+    return this.storage.transactionSync(() => {
+      const lines = this.cart(user);
+      if (!lines.length) throw new Error("empty cart");
+      const { fee, total } = this.totals(lines, s.type);
+      const { id } = this.one<{ id: number }>(
+        `INSERT INTO orders (user_id, phone, type, address, lat, lon, comment, pay, lines, delivery_fee, total, created_at)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id`,
+        user, s.phone, s.type, s.address ?? "", s.lat ?? null, s.lon ?? null, s.comment ?? "", s.pay,
+        JSON.stringify(lines), fee, total, this.now())!;
+      this.clearCart(user);
+      return this.order(id)!;
+    });
+  }
+  order(id: number): Order | undefined {
+    const r = this.one(`${Store.ORDER} WHERE o.id = ?`, id);
+    return r ? this.toOrder(r) : undefined;
+  }
+  activeOrders = () => this.all(
+    `${Store.ORDER} WHERE o.status NOT IN ('done','rejected','cancelled') ORDER BY o.id LIMIT 50`).map(this.toOrder);
+  userOrders = (user: number) => this.all(`${Store.ORDER} WHERE o.user_id = ? ORDER BY o.id DESC LIMIT 5`, user).map(this.toOrder);
+  /** Holatni o'zgartiradi; o'tish mumkin bo'lmasa (masalan, boshqa admin ulgurgan) null. */
+  moveOrder(id: number, to: OrderStatus): Order | null {
+    const o = this.order(id);
+    if (!o || !nextOrderStatuses(o).includes(to)) return null;
+    this.sql.exec("UPDATE orders SET status = ? WHERE id = ?", to, id);
+    return { ...o, status: to };
+  }
+  /** Mijoz faqat hali qabul qilinmagan buyurtmasini bekor qila oladi. */
+  cancelOwnOrder(id: number, user: number): Order | null {
+    const o = this.order(id);
+    if (!o || o.user_id !== user || o.status !== "new") return null;
+    this.sql.exec("UPDATE orders SET status = 'cancelled' WHERE id = ?", id);
+    return { ...o, status: "cancelled" };
+  }
+
+  // --- Stollar va bronlar ---
+  tables = () => this.all<Table>("SELECT * FROM tables ORDER BY id");
+  table = (id: number) => this.one<Table>("SELECT * FROM tables WHERE id = ?", id);
+  addTable(name: string, seats: number) { this.sql.exec("INSERT INTO tables (name, seats) VALUES (?,?)", name, seats); }
+  tableUpcoming = (id: number) => this.one<{ n: number }>(
+    "SELECT count(*) n FROM bookings WHERE table_id = ? AND status = 'confirmed' AND ends_at > ?", id, this.now())!.n;
+  deleteTable(id: number): boolean {
+    if (this.tableUpcoming(id)) return false;
+    this.sql.exec("DELETE FROM tables WHERE id = ?", id);
+    return true;
+  }
+  slots(day: number): number[] {
+    const s = this.settings();
+    return bookingSlots(day, this.now(), s.open_time, s.close_time);
+  }
+  private static BOOKING =
+    "SELECT b.*, u.name user_name, t.name table_name FROM bookings b JOIN users u ON u.id = b.user_id LEFT JOIN tables t ON t.id = b.table_id";
+  createBooking(user: number, b: { at: number; guests: number; phone: string; comment: string }): Booking {
+    const { id } = this.one<{ id: number }>(
+      "INSERT INTO bookings (user_id, phone, starts_at, ends_at, guests, comment, created_at) VALUES (?,?,?,?,?,?,?) RETURNING id",
+      user, b.phone, b.at, b.at + Number(this.settings().booking_minutes) * MINUTE, b.guests, b.comment, this.now())!;
+    return this.booking(id)!;
+  }
+  booking = (id: number) => this.one<Booking>(`${Store.BOOKING} WHERE b.id = ?`, id);
+  activeBookings = () => this.all<Booking>(`${Store.BOOKING} WHERE b.status IN ('new','confirmed') ORDER BY b.starts_at LIMIT 50`);
+  userBookings = (user: number) => this.all<Booking>(`${Store.BOOKING} WHERE b.user_id = ? ORDER BY b.id DESC LIMIT 5`, user);
+  /** Shu vaqtda bo'sh va mehmonlar sig'adigan stollar. */
+  freeTables = (b: Pick<Booking, "id" | "starts_at" | "ends_at" | "guests">) => this.all<Table>(
+    `SELECT * FROM tables t WHERE t.seats >= ? AND NOT EXISTS (SELECT 1 FROM bookings x WHERE x.table_id = t.id AND x.id <> ?
+     AND x.status = 'confirmed' AND x.starts_at < ? AND x.ends_at > ?) ORDER BY t.seats, t.id`,
+    b.guests, b.id, b.ends_at, b.starts_at);
+  confirmBooking(id: number, tableId: number | null): Booking | "taken" | null {
+    const b = this.booking(id);
+    if (!b || b.status !== "new") return null;
+    if (tableId !== null && !this.freeTables(b).some((t) => t.id === tableId)) return "taken";
+    this.sql.exec("UPDATE bookings SET status = 'confirmed', table_id = ? WHERE id = ?", tableId, id);
+    return this.booking(id)!;
+  }
+  moveBooking(id: number, to: Exclude<BookingStatus, "confirmed">): Booking | null {
+    const b = this.booking(id);
+    if (!b || !nextBookingStatuses(b.status).includes(to)) return null;
+    this.sql.exec("UPDATE bookings SET status = ? WHERE id = ?", to, id);
+    return { ...b, status: to };
+  }
+  cancelOwnBooking(id: number, user: number): Booking | null {
+    const b = this.booking(id);
+    if (!b || b.user_id !== user || !["new", "confirmed"].includes(b.status) || b.starts_at <= this.now()) return null;
+    this.sql.exec("UPDATE bookings SET status = 'cancelled' WHERE id = ?", id);
+    return { ...b, status: "cancelled" };
+  }
+
+  // --- Hisobot ---
+  stats(from: number) {
+    const o = this.one<{ total: number; done: number; lost: number; revenue: number }>(
+      `SELECT count(*) total, coalesce(sum(status='done'),0) done, coalesce(sum(status IN ('rejected','cancelled')),0) lost,
+       coalesce(sum(CASE WHEN status='done' THEN total ELSE 0 END),0) revenue FROM orders WHERE created_at >= ?`, from)!;
+    const bookings = this.one<{ n: number }>("SELECT count(*) n FROM bookings WHERE created_at >= ?", from)!.n;
+    const top = this.all<{ name: string; qty: number }>(
+      `SELECT l.value->>'name' name, sum(l.value->>'qty') qty FROM orders o, json_each(o.lines) l
+       WHERE o.status = 'done' AND o.created_at >= ? GROUP BY l.value->>'item_id' ORDER BY qty DESC LIMIT 5`, from);
+    return { ...o, bookings, top };
+  }
+}

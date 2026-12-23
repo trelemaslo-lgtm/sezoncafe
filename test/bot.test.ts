@@ -1,0 +1,268 @@
+import { env, exports } from "cloudflare:workers";
+import { runInDurableObject } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import { type Cafe, createBot, type Env, webhookSecret } from "../src/cafe";
+import { parseMoney, parsePhone } from "../src/format";
+import { Store } from "../src/store";
+import { bookingSlots, dayLabel, dayStart, fmtDateTime, isOpenAt } from "../src/time";
+import { B } from "../src/ui";
+
+const E = env as unknown as Env;
+// 2026-12-23 soat 14:00, Toshkent
+const NOON = Date.UTC(2026, 11, 23, 9, 0);
+const OWNER = 1, ANN = 2, BOB = 3;
+
+type Call = { method: string; chat_id?: number; text?: string; caption?: string; reply_markup?: any };
+
+/** Telegram o'rniga chaqiruvlarni yozib boradigan bot. */
+class Sim {
+  calls: Call[] = [];
+  now = NOON;
+  store: Store;
+  bot: ReturnType<typeof createBot>;
+  private n = 1;
+  constructor(storage: DurableObjectStorage) {
+    this.store = new Store(storage, () => this.now);
+    this.bot = createBot("1:test", "s3cret", this.store, { id: 9, is_bot: true, first_name: "Bot", username: "testbot" } as any);
+    this.bot.api.config.use((async (_p: any, method: string, payload: any) => {
+      this.calls.push({ method, ...payload });
+      return { ok: true, result: { message_id: this.n++, date: 0, chat: { id: payload.chat_id, type: "private" } } };
+    }) as any);
+  }
+  private base(from: number) {
+    return { message_id: this.n++, date: 0, chat: { id: from, type: "private", first_name: `U${from}` }, from: { id: from, is_bot: false, first_name: `U<${from}>` } };
+  }
+  send(from: number, text: string | object) {
+    this.calls = [];
+    const extra = typeof text === "string"
+      ? { text, entities: text.startsWith("/") ? [{ type: "bot_command", offset: 0, length: text.split(" ")[0]!.length }] : undefined } : text;
+    return this.bot.handleUpdate({ update_id: this.n++, message: { ...this.base(from), ...extra } } as any);
+  }
+  tap(from: number, data: string) {
+    this.calls = [];
+    return this.bot.handleUpdate({
+      update_id: this.n++,
+      callback_query: { id: "q", chat_instance: "x", from: { id: from, is_bot: false, first_name: `U<${from}>` }, data, message: { ...this.base(from), text: "x" } },
+    } as any);
+  }
+  async say(from: number, ...texts: (string | object)[]) { for (const t of texts) await this.send(from, t); }
+  to(chat: number) { return this.calls.filter((c) => c.chat_id === chat).map((c) => c.text ?? c.caption ?? "").join("\n"); }
+  toast() { return this.calls.find((c) => c.method === "answerCallbackQuery")?.text; }
+}
+
+let run = 0;
+const withSim = (f: (s: Sim) => Promise<void>) =>
+  runInDurableObject(E.CAFE.get(E.CAFE.idFromName(`t${run++}`)), async (_: Cafe, state) => f(new Sim(state.storage)));
+
+async function seeded(s: Sim) {
+  await s.send(OWNER, "/start own_s3cret");
+  await s.tap(OWNER, "a:catadd"); await s.send(OWNER, "Taomlar");
+  await s.tap(OWNER, "a:itemadd:1"); await s.say(OWNER, "Osh <palov>", "30 000");
+  await s.tap(OWNER, "a:tadd"); await s.send(OWNER, "Stol 1, 4");
+}
+async function placeOrder(s: Sim, user = ANN) {
+  await s.tap(user, "c:add:1"); await s.tap(user, "c:add:1"); await s.tap(user, "c:checkout");
+  await s.say(user, B.delivery, "90 123 45 67", "Chilonzor 5-kvartal", B.skip, B.cash);
+}
+async function placeBooking(s: Sim, user: number, time = "19:00", guests = "4") {
+  await s.say(user, B.book, dayLabel(dayStart(NOON), NOON), time, guests, "901234567", B.skip, B.confirm);
+}
+
+describe("yordamchilar", () => {
+  it("narx va telefonni o'qiydi", () => {
+    expect(parseMoney("25 000 so'm")).toBe(25000);
+    expect(parseMoney("25.000")).toBe(25000);
+    expect(parseMoney("-5")).toBeNull();
+    expect(parseMoney("abc")).toBeNull();
+    expect(parsePhone("90 123-45-67")).toBe("+998901234567");
+    expect(parsePhone("+998901234567")).toBe("+998901234567");
+    expect(parsePhone("salom")).toBeNull();
+  });
+  it("ish vaqti yarim tundan o'tishi mumkin", () => {
+    const at = (h: number) => dayStart(NOON) + h * 3600_000;
+    expect(isOpenAt(at(1), "10:00", "02:00")).toBe(true);
+    expect(isOpenAt(at(3), "10:00", "02:00")).toBe(false);
+    expect(isOpenAt(at(23), "10:00", "23:00")).toBe(false);
+    const slots = bookingSlots(dayStart(NOON), NOON, "10:00", "02:00");
+    expect(fmtDateTime(slots[0]!)).toBe("23.12 14:30");
+    expect(fmtDateTime(slots.at(-1)!)).toBe("24.12 01:00");
+  });
+});
+
+describe("rollar", () => {
+  it("egalik kodi bir marta ishlaydi, begona admin tugmasini bosa olmaydi", () => withSim(async (s) => {
+    await s.send(ANN, "/start own_wrong");
+    expect(s.store.role(ANN)).toBeUndefined();
+    await s.send(OWNER, "/start own_s3cret");
+    expect(s.store.role(OWNER)).toBe("owner");
+    await s.send(ANN, "/start own_s3cret");
+    expect(s.store.role(ANN)).toBeUndefined();
+    await s.tap(ANN, "a:toggle:orders_open");
+    expect(s.store.settings().orders_open).toBe("1");
+    await s.send(ANN, "/admin");
+    expect(s.to(ANN)).not.toContain("Admin boshqaruvi");
+  }));
+  it("taklif havolasi bir marta ishlaydi; oddiy admin taklif qila olmaydi", () => withSim(async (s) => {
+    await s.send(OWNER, "/start own_s3cret");
+    await s.tap(OWNER, "a:ainv");
+    const token = /start=(inv_\w+)/.exec(s.to(OWNER))![1]!;
+    await s.send(ANN, `/start ${token}`);
+    await s.send(BOB, `/start ${token}`);
+    expect(s.store.role(ANN)).toBe("admin");
+    expect(s.store.role(BOB)).toBeUndefined();
+    await s.tap(ANN, "a:ainv");
+    expect(s.to(ANN)).not.toContain("inv_");
+    // Olib tashlangan admin boshlab qo'ygan tahririni tugata olmaydi.
+    await s.tap(ANN, "a:catadd");
+    await s.tap(OWNER, `a:adel!:${ANN}`);
+    await s.send(ANN, "Yashirin");
+    expect(s.store.categories(false)).toHaveLength(0);
+  }));
+});
+
+describe("buyurtma", () => {
+  it("menyudan yakunlashgacha to'liq yo'l", () => withSim(async (s) => {
+    await seeded(s);
+    await s.send(ANN, B.menu);
+    expect(JSON.stringify(s.calls)).toContain("Taomlar");
+    await placeOrder(s);
+    expect(s.to(ANN)).toContain("75 000 so'm");
+    expect(s.to(ANN)).toContain("Osh &lt;palov&gt; × 2");
+    await s.send(ANN, B.confirm);
+    expect(s.to(ANN)).toContain("Buyurtma №1");
+    expect(s.to(OWNER)).toContain("Chilonzor");
+    expect(s.store.cart(ANN)).toHaveLength(0);
+    for (const st of ["accepted", "cooking", "delivering", "done"]) {
+      await s.tap(OWNER, `a:os:1:${st}`);
+      expect(s.to(ANN)).toContain("Buyurtma №1");
+    }
+    expect(s.store.order(1)!.status).toBe("done");
+    const st = s.store.stats(dayStart(NOON));
+    expect(st).toMatchObject({ total: 1, done: 1, revenue: 75000, top: [{ name: "Osh <palov>", qty: 2 }] });
+    await s.tap(OWNER, "a:stats");
+    expect(s.to(OWNER)).toContain("75 000");
+  }));
+  it("ikki marta bosilgan tasdiq bitta buyurtma yaratadi", () => withSim(async (s) => {
+    await seeded(s); await placeOrder(s);
+    await Promise.all([s.send(ANN, B.confirm), s.send(ANN, B.confirm)]);
+    expect(s.store.activeOrders()).toHaveLength(1);
+  }));
+  it("tasdiqdan oldin narx o'zgarsa yangi summa ko'rsatiladi", () => withSim(async (s) => {
+    await seeded(s); await placeOrder(s);
+    s.store.updateItem(1, "price", 40000);
+    await s.send(ANN, B.confirm);
+    expect(s.to(ANN)).toContain("95 000");
+    expect(s.store.activeOrders()).toHaveLength(0);
+    await s.send(ANN, B.confirm);
+    expect(s.store.order(1)!.total).toBe(95000);
+  }));
+  it("stop-list, yopiq vaqt, eng kam summa va bepul yetkazish", () => withSim(async (s) => {
+    await seeded(s); await placeOrder(s);
+    s.store.toggleItem(1);
+    await s.send(ANN, B.confirm);
+    expect(s.to(ANN)).toContain("Savat bo'sh");
+    s.store.toggleItem(1);
+    s.store.setSetting("min_order", "100000");
+    await s.tap(ANN, "c:checkout");
+    expect(s.to(ANN)).toContain("Eng kam buyurtma");
+    s.store.setSetting("min_order", "0"); s.store.setSetting("free_from", "60000");
+    expect(s.store.totals(s.store.cart(ANN), "delivery").fee).toBe(0);
+    s.now = NOON + 10 * 3600_000;
+    await s.tap(ANN, "c:checkout");
+    expect(s.to(ANN)).toContain("Hozir yopiqmiz");
+  }));
+  it("holat sakrab o'tmaydi; mijoz faqat o'zining yangi buyurtmasini bekor qiladi", () => withSim(async (s) => {
+    await seeded(s); await placeOrder(s); await s.send(ANN, B.confirm);
+    await s.tap(OWNER, "a:os:1:done");
+    expect(s.toast()).toContain("allaqachon");
+    await s.tap(BOB, "c:ocancel:1");
+    expect(s.store.order(1)!.status).toBe("new");
+    await s.tap(OWNER, "a:os:1:accepted");
+    await s.tap(ANN, "c:ocancel:1");
+    expect(s.store.order(1)!.status).toBe("accepted");
+  }));
+  it("joylashuv bilan yetkazish, noto'g'ri telefon qayta so'raladi", () => withSim(async (s) => {
+    await seeded(s);
+    await s.tap(ANN, "c:add:1"); await s.tap(ANN, "c:checkout");
+    await s.say(ANN, B.delivery, "raqam yo'q");
+    expect(s.to(ANN)).toContain("Tushunmadim");
+    await s.say(ANN, { contact: { phone_number: "998901234567", first_name: "A" } }, { location: { latitude: 41.3, longitude: 69.2 } }, "3-qavat", B.card, B.confirm);
+    expect(s.store.order(1)).toMatchObject({ lat: 41.3, phone: "+998901234567", comment: "3-qavat", pay: "card" });
+    expect(s.to(OWNER)).toContain("q=41.3,69.2");
+  }));
+  it("menyu tugmasi boshlangan jarayonni to'xtatadi", () => withSim(async (s) => {
+    await seeded(s); await placeOrder(s);
+    await s.send(ANN, B.contact);
+    expect(s.store.state(ANN)).toBeNull();
+  }));
+});
+
+describe("bron", () => {
+  it("bitta stolga bir vaqtda ikki bron tushmaydi", () => withSim(async (s) => {
+    await seeded(s);
+    await placeBooking(s, ANN);
+    expect(s.to(OWNER)).toContain("23.12 19:00");
+    await placeBooking(s, BOB, "20:00");
+    await s.tap(OWNER, "a:bt:1:1");
+    expect(s.to(ANN)).toContain("Stol 1");
+    await s.tap(OWNER, "a:bt:2:1");
+    expect(s.toast()).toContain("band");
+    expect(s.store.booking(2)!.status).toBe("new");
+    await s.tap(OWNER, "a:tdel!:1");
+    expect(s.store.tables()).toHaveLength(1);
+    await s.tap(ANN, "c:bcancel:1");
+    expect(s.to(OWNER)).toContain("Mijoz bekor qildi");
+    await s.tap(OWNER, "a:bt:2:1");
+    expect(s.store.booking(2)).toMatchObject({ status: "confirmed", table_name: "Stol 1" });
+  }));
+  it("ketma-ket bronlar bitta stolga sig'adi, kichik stol taklif qilinmaydi", () => withSim(async (s) => {
+    await seeded(s);
+    await placeBooking(s, ANN, "17:00"); await placeBooking(s, BOB, "19:00"); await placeBooking(s, BOB, "21:00", "6");
+    expect(s.store.confirmBooking(1, 1)).toMatchObject({ status: "confirmed" });
+    expect(s.store.confirmBooking(2, 1)).toMatchObject({ status: "confirmed" });
+    expect(s.store.freeTables(s.store.booking(3)!)).toHaveLength(0);
+  }));
+  it("o'tib ketgan vaqt tasdiqlanmaydi", () => withSim(async (s) => {
+    await seeded(s);
+    await s.say(ANN, B.book, dayLabel(dayStart(NOON), NOON), "15:00", "2", "901234567", B.skip);
+    s.now = NOON + 3600_000;
+    await s.send(ANN, B.confirm);
+    expect(s.to(ANN)).toContain("o'tib ketdi");
+    expect(s.store.activeBookings()).toHaveLength(0);
+  }));
+});
+
+describe("admin", () => {
+  it("sozlamalar, rasm, o'chirish; eski buyurtma o'zgarmaydi", () => withSim(async (s) => {
+    await seeded(s);
+    await s.tap(OWNER, "a:se:open_time"); await s.send(OWNER, "25:00");
+    expect(s.store.settings().open_time).toBe("10:00");
+    await s.send(OWNER, "9:30");
+    expect(s.store.settings().open_time).toBe("09:30");
+    await s.tap(OWNER, "a:ie:1:photo"); await s.send(OWNER, { photo: [{ file_id: "small" }, { file_id: "big" }] });
+    expect(s.store.item(1)!.photo).toBe("big");
+    await s.tap(ANN, "c:item:1");
+    expect(s.calls[0]!.method).toBe("sendPhoto");
+    await placeOrder(s); await s.send(ANN, B.confirm);
+    await s.tap(ANN, "c:add:1");
+    await s.tap(OWNER, "a:catdel!:1");
+    expect(s.store.item(1)).toBeUndefined();
+    expect(s.store.cart(ANN)).toHaveLength(0);
+    expect(s.store.order(1)!.lines[0]!.name).toBe("Osh <palov>");
+    for (const v of ["home", "orders", "bookings", "menu", "tables", "set", "stats", "admins", "o:1"]) {
+      await s.tap(OWNER, `a:${v}`);
+      expect(s.calls.some((c) => c.method === "editMessageText"), v).toBe(true);
+    }
+  }));
+});
+
+describe("worker", () => {
+  const fetcher = (exports as any).default as Fetcher;
+  const post = (secret: string) => fetcher.fetch("https://x/webhook", {
+    method: "POST", headers: { "x-telegram-bot-api-secret-token": secret }, body: "not json" });
+  it("maxfiy kalitsiz webhook rad etiladi, buzuq xabar qayta yuborilmaydi", async () => {
+    expect((await post("bad")).status).toBe(403);
+    expect((await post(await webhookSecret("1:test"))).status).toBe(200);
+    expect((await fetcher.fetch("https://x/")).status).toBe(200);
+  });
+});
