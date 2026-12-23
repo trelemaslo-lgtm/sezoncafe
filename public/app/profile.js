@@ -1,5 +1,5 @@
 import { customerOrder, go, item, phoneField, reload, render, S } from "./app.js";
-import { api, ask, button, empty, field, h, icon, money, pic, tg, toast } from "./lib.js";
+import { api, ask, button, empty, field, h, icon, money, pic, tg, tick, toast } from "./lib.js";
 import { picker } from "./map.js";
 
 const TITLES = { edit: "Profilni tahrirlash", places: "Manzillarim", promos: "Promokodlar", history: "Buyurtmalar tarixi" };
@@ -13,7 +13,7 @@ function home() {
     h("span", null, h("strong", null, title), h("span", { className: "small muted" }, note)), icon("next")));
   const favs = b.favorites.filter(item).length;
   return [
-    h("header", { className: "hero me" }, face, h("div", null, h("h1", { className: "wrap" }, b.name), h("p", { className: "num" }, b.phone || "Telefon raqami kiritilmagan")),
+    h("header", { className: "hero me" }, face, h("div", null, h("h1", { className: "wrap" }, b.name, b.verified && tick()), h("p", { className: "num" }, b.phone || "Telefon raqami kiritilmagan"), h("p", { className: "small" }, b.verified ? "Tasdiqlangan mijoz" : `Galochkagacha yana ${b.toVerify} ta buyurtma`)),
       button([icon("edit"), "Tahrirlash"], "onhero", () => go("profile/edit"))),
     h("ul", { className: "list glass" },
       line("profile/history", "history", "Buyurtmalar tarixi", b.orderCount ? `${b.orderCount} ta buyurtma` : "Hali buyurtma yo'q"),

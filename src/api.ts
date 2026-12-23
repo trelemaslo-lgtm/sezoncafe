@@ -1,9 +1,10 @@
 import { type Api, InputFile } from "grammy";
 import { addAdmin, bookingAdminKeyboard, BOOKING_ACTION, meet, notifyBooking, notifyOrder, ORDER_ACTION, orderAdminKeyboard, parseSetting, parseUsername, SETTINGS } from "./admin";
+import { cafeSays, customerSays } from "./chat";
 import { MAX_GUESTS, orderProblem } from "./customer";
 import { BOOKING_STATUS, bookingText, esc, money, orderStatus, orderText, parsePhone, receiptText } from "./format";
 import {
-  BADGES, type Booking, type BookingStatus, type Comment, type Item, type ItemOption, type Part, nextBookingStatuses, nextOrderStatuses, type Order, type OrderStatus, POST_LIFE, type Post, type SettingKey, type Store,
+  BADGES, type Booking, type BookingStatus, type Comment, type Item, type ItemOption, type Message, type Part, nextBookingStatuses, nextOrderStatuses, type Order, type OrderStatus, POST_LIFE, type Post, type SettingKey, type Store, VERIFY_ORDERS,
 } from "./store";
 import { ago, DAY, dayLabel, dayStart, fmtDate, fmtDateTime, fmtTime } from "./time";
 import { notify, notifyAdmins } from "./ui";
@@ -56,7 +57,7 @@ const codeArg = (v: unknown) => {
 };
 const geoArg = (a: Args) => typeof a.lat === "number" && typeof a.lon === "number" && Math.abs(a.lat) <= 90 && Math.abs(a.lon) <= 180
   ? { lat: a.lat, lon: a.lon } : null;
-const HISTORY_PAGE = 20, POST_PAGE = 10, COMMENT_PAGE = 30;
+const HISTORY_PAGE = 20, POST_PAGE = 10, COMMENT_PAGE = 30, CHAT_PAGE = 40;
 const LAST = Number.MAX_SAFE_INTEGER;
 const optsArg = (v: unknown) => (v == null || v === "" ? "" : typeof v === "string" && /^\d{1,4}(\.\d{1,4}){0,30}$/.test(v)
   ? [...new Set(v.split(".").map(Number))].sort((a, b) => a - b).join(".") : bad("Noto'g'ri qo'shimcha"));
@@ -64,7 +65,7 @@ const listArg = (v: unknown, max: number, what: string): Args[] =>
   Array.isArray(v) && v.length <= max ? v.map((x) => (x ?? {}) as Args) : bad(`${what} juda ko'p`);
 const keyArg = (v: unknown) => str(v, 64, "Kalit", 8);
 
-export function createApi(store: Store, tg: Api) {
+export function createApi(store: Store, tg: Api, appUrl: string) {
   const itemView = (i: Item) => ({
     id: i.id, category_id: i.category_id, name: i.name, price: i.price, description: i.description, available: !!i.available, badges: i.badges ? i.badges.split(",") : [],
     options: store.options(i),
@@ -77,14 +78,14 @@ export function createApi(store: Store, tg: Api) {
     status: o.status, label: strip(orderStatus(o)), at: fmtDateTime(o.created_at),
     discount: o.discount, promo: o.promo, due: o.due_at && fmtDateTime(o.due_at), stars: o.stars,
     ...(admin
-      ? { user: o.user_name, phone: o.phone, geo: o.lat == null ? null : { lat: o.lat, lon: o.lon },
+      ? { uid: o.user_id, verified: !!o.verified, user: o.user_name, phone: o.phone, geo: o.lat == null ? null : { lat: o.lat, lon: o.lon },
           next: nextOrderStatuses(o).map((s) => ({ status: s, label: strip(ORDER_ACTION[s]) })) }
       : { canCancel: o.status === "new" }),
   });
   const bookingView = (b: Booking, admin: boolean) => ({
     id: b.id, at: fmtDateTime(b.starts_at), guests: b.guests, comment: b.comment, table: b.table_name, status: b.status, label: strip(BOOKING_STATUS[b.status]),
     ...(admin
-      ? { user: b.user_name, phone: b.phone, next: nextBookingStatuses(b.status).map((s) => ({ status: s, label: strip(BOOKING_ACTION[s]) })),
+      ? { uid: b.user_id, verified: !!b.verified, user: b.user_name, phone: b.phone, next: nextBookingStatuses(b.status).map((s) => ({ status: s, label: strip(BOOKING_ACTION[s]) })),
           tables: b.status === "new" ? store.freeTables(b) : [] }
       : { canCancel: ["new", "confirmed"].includes(b.status) && b.starts_at > store.clock() }),
   });
@@ -95,9 +96,21 @@ export function createApi(store: Store, tg: Api) {
     ...(store.isAdmin(user) ? { left: Math.max(1, Math.ceil((p.created_at + POST_LIFE - store.clock()) / DAY)) } : {}),
   });
   const commentView = (c: Comment, user: number) => ({
-    id: c.id, name: c.official ? store.settings().name : c.user_name, official: !!c.official, text: c.text, at: ago(c.created_at, store.clock()),
+    id: c.id, name: c.official ? store.settings().name : c.user_name, official: !!c.official, verified: !c.official && !!c.verified, text: c.text, at: ago(c.created_at, store.clock()),
     canDelete: c.user_id === user || store.isAdmin(user),
   });
+  /** Suhbat bo'lagi. side: so'rayotgan tomon ("u" mijoz, "a" admin); ko'rgani uchun xabarlar o'qilgan bo'ladi. */
+  const chat = (user: number, side: "u" | "a", a: Args) => {
+    store.readChat(user, side);
+    const list = store.messages(user, a.after != null ? { after: int(a.after, 0) } : a.before != null ? { before: int(a.before) } : {}, CHAT_PAGE + 1);
+    const more = a.after == null && list.length > CHAT_PAGE;
+    return {
+      more, seen: store.seenUpTo(user, side),
+      list: (more ? list.slice(1) : list).map((m: Message) => ({ id: m.id, cafe: m.admin_id !== null, text: m.text, at: fmtTime(m.created_at),
+        day: dayStart(m.created_at) === dayStart(store.clock()) ? "Bugun" : fmtDate(m.created_at), ...(side === "a" && m.admin_name ? { by: m.admin_name } : {}) })),
+    };
+  };
+  const customerView = (id: number) => { const u = store.customer(id) ?? bad("Mijoz topilmadi"); return { ...u, verified: !!u.verified }; };
   const livePost = (v: unknown, user: number) => store.post(int(v), user) ?? bad("Bu post endi yo'q.");
   const thread = (id: number, user: number, before: number) => {
     const list = store.comments(id, before, COMMENT_PAGE + 1);
@@ -121,7 +134,8 @@ export function createApi(store: Store, tg: Api) {
         cart: Object.fromEntries(store.cart(user).map((l) => [l.opts ? `${l.item_id}:${l.opts}` : l.item_id, l.qty])),
         phone: store.user(user)?.phone ?? "", name: store.user(user)?.name ?? "",
         places: store.places(user), orderCount: store.orderCount(user),
-        newPosts: store.newPosts(user),
+        newPosts: store.newPosts(user), unread: store.unread(user),
+        verified: !!store.customer(user)?.verified, toVerify: Math.max(0, VERIFY_ORDERS - (store.customer(user)?.done ?? 0)),
         favorites: store.favorites(user), popular: store.popular(), addresses: store.addresses(user),
         due: store.dueSlots().map((at) => ({ at, label: fmtTime(at) })),
         admin: store.isAdmin(user), owner: role === "owner",
@@ -195,6 +209,13 @@ export function createApi(store: Store, tg: Api) {
       await notify(tg, user, receiptText(o, store.settings().name));
       return orderView(o, false);
     },
+    unread: (_a, user) => store.unread(user),
+    chat: (a, user) => chat(user, "u", a),
+    say: async (a, user) => {
+      const text = str(a.text, 1000, "Xabar", 1);
+      if (!(await customerSays(tg, store, appUrl, user, text, keyArg(a.key)))) throw new ApiError("Juda ko'p xabar yozdingiz. Birozdan keyin davom eting.", 429);
+      return chat(user, "u", a);
+    },
     posts: (a, user) => {
       const list = store.posts(user, a.before == null ? LAST : int(a.before), POST_PAGE + 1);
       if (a.before == null) store.seePosts(user);
@@ -249,13 +270,13 @@ export function createApi(store: Store, tg: Api) {
   const stale = () => new ApiError("Holat allaqachon o'zgargan.", 409);
   const priceArg = (v: unknown) => int(v, 1, 999_999_999);
   const admin: Record<string, Handler> = {
-    "a.home": () => {
+    "a.home": (_a, user) => {
       const o = store.activeOrders(), b = store.activeBookings(), s = store.settings();
       const { revenue, total } = store.stats(dayStart(store.clock()));
       return {
         orders: o.length, newOrders: o.filter((x) => x.status === "new").length,
         bookings: b.length, newBookings: b.filter((x) => x.status === "new").length,
-        revenue, total, orders_open: s.orders_open === "1", bookings_open: s.bookings_open === "1",
+        revenue, total, unread: store.unread(user), orders_open: s.orders_open === "1", bookings_open: s.bookings_open === "1",
       };
     },
     "a.orders": () => store.activeOrders().map((o) => orderView(o, true)),
@@ -324,6 +345,21 @@ export function createApi(store: Store, tg: Api) {
     },
     "a.toggleItem": (a) => store.toggleItem(int(a.id)),
     "a.deleteItem": (a) => store.deleteItem(int(a.id)),
+    "a.chats": (a) => store.threads(str(a.q, 60, "Qidiruv")).map((t) => ({
+      id: t.id, name: t.name, phone: t.phone, verified: !!t.verified, text: t.text, mine: t.admin_id !== null, unread: t.unread, at: t.created_at && ago(t.created_at, store.clock()),
+    })),
+    "a.customer": (a) => customerView(int(a.id)),
+    "a.chat": (a) => chat(customerView(int(a.id)).id, "a", a),
+    "a.say": async (a, user) => {
+      const { id } = customerView(int(a.id));
+      const delivered = await cafeSays(tg, store, appUrl, user, id, str(a.text, 1000, "Xabar", 1), keyArg(a.key));
+      return { ...chat(id, "a", a), delivered };
+    },
+    "a.verify": async (a) => {
+      const was = customerView(int(a.id)), on = a.on === true;
+      store.setVerified(was.id, on);
+      if (on && !was.verified) await notify(tg, was.id, "✅ Siz endi tasdiqlangan mijozsiz, ismingiz yonida galochka turadi.");
+    },
     /** photo: berilmasa eskisi qoladi, null bo'lsa olib tashlanadi, matn bo'lsa yangi rasm (uploadPost javobi). */
     "a.savePost": (a, user) => {
       const old = a.id == null ? null : livePost(a.id, user);

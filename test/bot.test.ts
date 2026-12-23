@@ -296,7 +296,7 @@ describe("worker", () => {
 });
 
 describe("mini app", () => {
-  const api = (s: Sim) => createApi(s.store, s.bot.api);
+  const api = (s: Sim) => createApi(s.store, s.bot.api, "https://x/app/");
   const user = (id: number) => ({ id, name: `U${id}` });
   const order = (extra: object = {}) => ({ key: "key-00001", type: "delivery", pay: "cash", phone: "901234567", address: "Chilonzor 5", comment: "", lines: [{ item: 1, qty: 2 }], total: 75000, ...extra });
   const err = (p: Promise<unknown>) => p.then(() => "ok", (e) => e.message as string);
@@ -502,6 +502,80 @@ describe("mini app", () => {
     expect(s.store.post(1)).toBeUndefined();
     expect(s.store.comments(2, 1e9, 9)).toEqual([]);
     expect(s.store.nextJob()).toBeNull();
+  }));
+  it("chat: ikki tomonlama xabar, o'qilgan belgisi, botdan yozish va ruxsatlar", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    const ann = (m: string, x: object = {}) => a.call(user(ANN), m, x as any) as Promise<any>;
+    const boss = (m: string, x: object = {}) => a.call(user(OWNER), m, x as any) as Promise<any>;
+    await ann("boot"); await a.call(user(BOB), "boot", {});
+    s.calls = [];
+    await ann("say", { text: "Salom <b>", key: "key-00001" });
+    await ann("say", { text: "Salom <b>", key: "key-00001" });
+    expect(s.calls.filter((c) => c.chat_id === OWNER)).toHaveLength(1);
+    expect(s.to(OWNER)).toContain("Salom &lt;b&gt;");
+    expect(JSON.stringify(s.calls)).toContain("https://x/app/?go=admin/chats/2");
+    expect(await boss("boot")).toMatchObject({ unread: 1 });
+    expect(await boss("a.chats", { q: "" })).toMatchObject([{ id: ANN, unread: 1, text: "Salom <b>" }]);
+    expect((await ann("chat")).seen).toBe(0);
+    expect(await boss("a.chat", { id: ANN })).toMatchObject({ more: false, list: [{ cafe: false, day: "Bugun" }] });
+    expect(await boss("unread")).toBe(0);
+    expect((await ann("chat")).seen).toBe(1);
+    // Mijoz suhbatni ochib turganda botdan ortiqcha xabar bormaydi, yopganda boradi.
+    s.calls = [];
+    await boss("a.say", { id: ANN, text: "Eshitamiz", key: "key-00002", after: 1 });
+    expect(s.calls).toEqual([]);
+    s.now += 60_000;
+    expect(await boss("a.say", { id: ANN, text: "Kutyapmiz", key: "key-00003", after: 2 })).toMatchObject({ delivered: true, list: [{ text: "Kutyapmiz", cafe: true }] });
+    expect(s.to(ANN)).toContain("Sezon cafe");
+    expect(await ann("unread")).toBe(2);
+    const seen = await ann("chat", { after: 1 });
+    expect(seen.list.map((m: any) => m.text)).toEqual(["Eshitamiz", "Kutyapmiz"]);
+    expect(seen.list[0].by).toBeUndefined(); // qaysi admin yozganini mijoz ko'rmaydi
+    expect(await ann("unread")).toBe(0);
+    // Bot chatiga yozilgan oddiy matn ham suhbatga tushadi.
+    s.now += 60_000;
+    await s.send(ANN, "Ochiqmisiz?");
+    expect(s.to(ANN)).toContain("kafega yuborildi");
+    expect(s.to(OWNER)).toContain("Ochiqmisiz?");
+    // Suhbat faqat o'ziniki; mijoz admin metodlarini chaqira olmaydi.
+    expect((await a.call(user(BOB), "chat", {}) as any).list).toEqual([]);
+    for (const m of ["a.chats", "a.chat", "a.say", "a.verify", "a.customer"]) expect(await err(ann(m, { id: BOB, on: true }))).toContain("Ruxsat");
+    expect(await boss("a.chats", { q: "U3" })).toMatchObject([{ id: BOB, text: null, unread: 0 }]);
+    expect(await err(boss("a.say", { id: 999, text: "x", key: "key-00009" }))).toContain("topilmadi");
+    for (let i = 0; i < 20; i++) await a.call(user(BOB), "say", { text: `x${i}`, key: `key-1000${i}` });
+    expect(await err(a.call(user(BOB), "say", { text: "yana", key: "key-20000" }))).toContain("Juda ko'p");
+    for (let i = 0; i < 45; i++) s.store.addMessage(BOB, OWNER, `m${i}`, null);
+    const page = await boss("a.chat", { id: BOB });
+    expect(page).toMatchObject({ more: true }); expect(page.list).toHaveLength(40);
+    expect(await boss("a.chat", { id: BOB, before: page.list[0].id })).toMatchObject({ more: false });
+  }));
+  it("5 ta yetkazilgan buyurtmadan keyin galochka, bekor qilingani hisoblanmaydi, admin qo'lda ham beradi", () => withSim(async (s) => {
+    await seeded(s);
+    const a = api(s);
+    const boot = async (id: number) => (await a.call(user(id), "boot", {})) as any;
+    const buy = async (n: number, steps: string[]) => {
+      const o = await a.call(user(ANN), "order", order({ key: `key-3000${n}` })) as any;
+      s.calls = [];
+      for (const status of steps) await a.call(user(OWNER), "a.moveOrder", { id: o.id, status });
+    };
+    const DONE = ["accepted", "cooking", "delivering", "done"];
+    await buy(0, ["rejected"]);
+    for (let i = 1; i < 5; i++) await buy(i, DONE);
+    expect(await boot(ANN)).toMatchObject({ verified: false, toVerify: 1 });
+    expect(s.to(ANN)).not.toContain("tasdiqlangan");
+    await buy(5, DONE);
+    expect(s.to(ANN)).toContain("tasdiqlangan mijozsiz");
+    expect(await boot(ANN)).toMatchObject({ verified: true, toVerify: 0 });
+    expect(await a.call(user(OWNER), "a.history", { q: "" })).toMatchObject([{ verified: true, uid: ANN }, {}, {}, {}, {}, {}]);
+    await a.call(user(OWNER), "a.verify", { id: ANN, on: false });
+    expect((await boot(ANN)).verified).toBe(false);
+    await a.call(user(OWNER), "a.verify", { id: ANN, on: true });
+    await boot(BOB);
+    await a.call(user(OWNER), "a.verify", { id: BOB, on: true });
+    expect((await boot(BOB)).verified).toBe(true);
+    await a.call(user(OWNER), "a.savePost", { text: "Post" });
+    expect(await a.call(user(BOB), "comment", { id: 1, text: "Zo'r" })).toMatchObject({ list: [{ verified: true }] });
   }));
   it("profil: o'zi yozgan ism saqlanadi, tarix sahifalanadi, promokodlar", () => withSim(async (s) => {
     await seeded(s);

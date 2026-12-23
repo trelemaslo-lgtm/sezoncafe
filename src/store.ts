@@ -5,6 +5,12 @@ const MAX_PLACES = 10;
 /** Post e'lon qilinganidan bir oy keyin layk va izohlari bilan birga o'chadi. */
 export const POST_LIFE = 30 * DAY;
 const COMMENTS_PER_WINDOW = 10;
+/** Shuncha buyurtmasi yetkazilgan mijoz tasdiqlangan bo'ladi. */
+export const VERIFY_ORDERS = 5;
+const DONE_ORDERS = "(SELECT count(*) FROM orders d WHERE d.user_id = u.id AND d.status = 'done')";
+/** So'rovdagi u (users) mijozi tasdiqlanganmi. */
+const VERIFIED = `coalesce(u.verified, ${DONE_ORDERS} >= ${VERIFY_ORDERS})`;
+const MESSAGES_PER_WINDOW = 20;
 /** Username boshqa odamga o'tib ketishi mumkin, shuning uchun kutilayotgan adminlik muddatli. */
 const GRANT_LIFE = 7 * DAY;
 const REMIND_BEFORE = 2 * 60 * MINUTE;
@@ -32,7 +38,7 @@ export interface Order {
   id: number; user_id: number; user_name: string; phone: string; type: OrderType; address: string; lat: number | null;
   lon: number | null; comment: string; pay: Pay; lines: CartLine[]; delivery_fee: number; total: number;
   status: OrderStatus; created_at: number; discount: number; promo: string | null; due_at: number | null; stars: number | null;
-  table_name: string | null;
+  table_name: string | null; verified: number;
 }
 export interface Promo { code: string; percent: number; min_order: number }
 export interface Geo { lat: number; lon: number }
@@ -41,12 +47,15 @@ export interface Review { order_id: number; stars: number; text: string; created
 export interface Table { id: number; name: string; seats: number; token: string }
 export interface Booking {
   id: number; user_id: number; user_name: string; phone: string; starts_at: number; ends_at: number; guests: number;
-  comment: string; table_id: number | null; table_name: string | null; status: BookingStatus; created_at: number;
+  comment: string; table_id: number | null; table_name: string | null; status: BookingStatus; created_at: number; verified: number;
 }
 
 export interface Post { id: number; text: string; photo: string | null; item_id: number | null; created_at: number; likes: number; comments: number; liked: number }
 /** official: izohni kafe admini yozgan. */
-export interface Comment { id: number; post_id: number; user_id: number; user_name: string; text: string; created_at: number; official: number }
+export interface Comment { id: number; post_id: number; user_id: number; user_name: string; text: string; created_at: number; official: number; verified: number }
+export interface Message { id: number; user_id: number; admin_id: number | null; admin_name: string | null; text: string; created_at: number; read: number }
+export interface Customer { id: number; name: string; phone: string | null; username: string | null; verified: number; done: number; spent: number }
+export interface Thread { id: number; name: string; phone: string | null; verified: number; text: string | null; admin_id: number | null; created_at: number | null; unread: number }
 
 export interface OrderState {
   k: "order"; step: "type" | "phone" | "address" | "comment" | "pay" | "confirm";
@@ -148,6 +157,14 @@ const MIGRATIONS = [
   `ALTER TABLE users ADD COLUMN username TEXT;
    CREATE UNIQUE INDEX users_username ON users(username);
    CREATE TABLE grants (username TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);`,
+  // Har mijoz bilan bitta suhbat (user_id). admin_id: kafe nomidan kim yozgan, mijozning xabarida NULL.
+  // verified: NULL bo'lsa buyurtmalar soniga qarab, 1 yoki 0 bo'lsa admin qo'lda belgilagan.
+  `CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id), admin_id INTEGER,
+     text TEXT NOT NULL, created_at INTEGER NOT NULL, read INTEGER NOT NULL DEFAULT 0, client_key TEXT);
+   CREATE INDEX messages_user ON messages(user_id, id);
+   CREATE INDEX messages_unread ON messages(read) WHERE read = 0;
+   CREATE UNIQUE INDEX messages_key ON messages(user_id, client_key);
+   ALTER TABLE users ADD COLUMN verified INTEGER;`,
 ];
 
 /** Buyurtma holatlari qaysi holatga o'tishi mumkin. */
@@ -383,7 +400,7 @@ export class Store {
     return r && this.order(r.id);
   }
   private toOrder = (r: any): Order => ({ ...r, lines: JSON.parse(r.lines) });
-  private static ORDER = "SELECT o.*, u.name user_name, r.stars FROM orders o JOIN users u ON u.id = o.user_id LEFT JOIN reviews r ON r.order_id = o.id";
+  private static ORDER = `SELECT o.*, u.name user_name, ${VERIFIED} verified, r.stars FROM orders o JOIN users u ON u.id = o.user_id LEFT JOIN reviews r ON r.order_id = o.id`;
   createOrder(user: number, s: Required<Pick<OrderState, "type" | "phone" | "pay">> & OrderState, key: string | null = null): Order {
     return this.storage.transactionSync(() => {
       const lines = this.cart(user);
@@ -462,7 +479,7 @@ export class Store {
     return r && this.booking(r.id);
   }
   private static BOOKING =
-    "SELECT b.*, u.name user_name, t.name table_name FROM bookings b JOIN users u ON u.id = b.user_id LEFT JOIN tables t ON t.id = b.table_id";
+    `SELECT b.*, u.name user_name, ${VERIFIED} verified, t.name table_name FROM bookings b JOIN users u ON u.id = b.user_id LEFT JOIN tables t ON t.id = b.table_id`;
   createBooking(user: number, b: { at: number; guests: number; phone: string; comment: string }, key: string | null = null): Booking {
     const { id } = this.one<{ id: number }>(
       "INSERT INTO bookings (user_id, phone, starts_at, ends_at, guests, comment, created_at, client_key) VALUES (?,?,?,?,?,?,?,?) RETURNING id",
@@ -559,6 +576,53 @@ export class Store {
     return { ...sum, list };
   }
 
+  // --- Chat ---
+  /** Hozir ochiq turgan suhbatlar: "u:<mijoz>" mijoz tomoni, "a:<mijoz>" admin tomoni. Faqat xotirada. */
+  private live = new Map<string, number>();
+  watching = (key: string) => this.now() - (this.live.get(key) ?? 0) < 12_000;
+  customer = (id: number) => this.one<Customer>(
+    `SELECT u.id, u.name, u.phone, u.username, ${VERIFIED} verified, ${DONE_ORDERS} done,
+     (SELECT coalesce(sum(total), 0) FROM orders o WHERE o.user_id = u.id AND o.status = 'done') spent FROM users u WHERE u.id = ?`, id);
+  /** Belgi buyurtmalar soni bergan holatga teng bo'lsa, qo'lda belgilangani o'chadi va yana avtomatik ishlaydi. */
+  setVerified(id: number, on: boolean) {
+    this.sql.exec(`UPDATE users AS u SET verified = CASE WHEN (${DONE_ORDERS} >= ${VERIFY_ORDERS}) = ? THEN NULL ELSE ? END WHERE u.id = ?`, on ? 1 : 0, on ? 1 : 0, id);
+  }
+  /** admin: null bo'lsa mijoz yozgan. "same": shu xabar allaqachon saqlangan, false: mijoz juda ko'p yozgan. */
+  addMessage(user: number, admin: number | null, text: string, key: string | null): "added" | "same" | false {
+    if (key && this.one("SELECT 1 FROM messages WHERE user_id = ? AND client_key = ?", user, key)) return "same";
+    if (admin === null && this.one<{ n: number }>("SELECT count(*) n FROM messages WHERE user_id = ? AND admin_id IS NULL AND created_at > ?", user, this.now() - 10 * MINUTE)!.n >= MESSAGES_PER_WINDOW) return false;
+    this.sql.exec("INSERT INTO messages (user_id, admin_id, text, created_at, client_key) VALUES (?,?,?,?,?)", user, admin, text, this.now(), key);
+    return "added";
+  }
+  /** Eskisidan yangisiga tartiblangan bo'lak. */
+  messages(user: number, at: { after?: number; before?: number }, limit: number): Message[] {
+    const q = "SELECT m.*, a.name admin_name FROM messages m LEFT JOIN users a ON a.id = m.admin_id WHERE m.user_id = ?";
+    return at.after !== undefined ? this.all<Message>(`${q} AND m.id > ? ORDER BY m.id LIMIT 200`, user, at.after)
+      : this.all<Message>(`${q} AND m.id < ? ORDER BY m.id DESC LIMIT ?`, user, at.before ?? Number.MAX_SAFE_INTEGER, limit).reverse();
+  }
+  /** side tomoni suhbatni ochdi: ikkinchi tomonning xabarlari o'qilgan bo'ladi. */
+  readChat(user: number, side: "u" | "a") {
+    this.live.set(`${side}:${user}`, this.now());
+    this.sql.exec(`UPDATE messages SET read = 1 WHERE user_id = ? AND read = 0 AND admin_id IS ${side === "u" ? "NOT NULL" : "NULL"}`, user);
+  }
+  /** side tomonining ikkinchi tomon ko'rgan oxirgi xabari. */
+  seenUpTo = (user: number, side: "u" | "a") =>
+    this.one<{ id: number | null }>(`SELECT max(id) id FROM messages WHERE user_id = ? AND read = 1 AND admin_id IS ${side === "u" ? "NULL" : "NOT NULL"}`, user)!.id ?? 0;
+  /** Admin uchun javob kutayotgan mijozlar soni, mijoz uchun o'qilmagan xabarlar soni. */
+  unread = (user: number) => this.isAdmin(user)
+    ? this.one<{ n: number }>("SELECT count(DISTINCT user_id) n FROM messages WHERE read = 0 AND admin_id IS NULL")!.n
+    : this.one<{ n: number }>("SELECT count(*) n FROM messages WHERE read = 0 AND user_id = ? AND admin_id IS NOT NULL", user)!.n;
+  /** q bo'sh: suhbatlar, oxirgisi birinchi. Aks holda ism, telefon yoki username bo'yicha hamma mijozlar. */
+  threads(q: string): Thread[] {
+    const digits = q.replace(/\D/g, "");
+    return this.all<Thread>(
+      `SELECT u.id, u.name, u.phone, ${VERIFIED} verified, m.text, m.admin_id, m.created_at,
+        (SELECT count(*) FROM messages n WHERE n.user_id = u.id AND n.read = 0 AND n.admin_id IS NULL) unread
+       FROM users u LEFT JOIN messages m ON m.id = (SELECT max(id) FROM messages WHERE user_id = u.id)
+       WHERE CASE WHEN ? = '' THEN m.id IS NOT NULL ELSE instr(lower(u.name), lower(?)) OR instr(coalesce(u.username, ''), lower(?)) OR (length(?) > 2 AND instr(coalesce(u.phone, ''), ?)) END
+       ORDER BY m.id DESC NULLS LAST, u.name LIMIT 50`, q, q, q.replace(/^@/, "") || q, digits, digits);
+  }
+
   // --- Postlar ---
   private static POST = `SELECT p.*, (SELECT count(*) FROM post_likes l WHERE l.post_id = p.id) likes, (SELECT count(*) FROM comments c WHERE c.post_id = p.id) comments,
     EXISTS (SELECT 1 FROM post_likes l WHERE l.post_id = p.id AND l.user_id = ?) liked FROM posts p`;
@@ -582,7 +646,7 @@ export class Store {
     else this.sql.exec("DELETE FROM post_likes WHERE post_id = ? AND user_id = ?", id, user);
   }
   comments = (post: number, before: number, limit: number) => this.all<Comment>(
-    `SELECT c.*, u.name user_name, EXISTS (SELECT 1 FROM staff s WHERE s.user_id = c.user_id AND s.role IN ('owner','admin')) official
+    `SELECT c.*, u.name user_name, ${VERIFIED} verified, EXISTS (SELECT 1 FROM staff s WHERE s.user_id = c.user_id AND s.role IN ('owner','admin')) official
      FROM comments c JOIN users u ON u.id = c.user_id WHERE c.post_id = ? AND c.id < ? ORDER BY c.id DESC LIMIT ?`, post, before, limit);
   /** Bir xil izoh ketma-ket ikki marta yozilmaydi (sust internetda qayta yuborish). false: juda ko'p yozilgan. */
   addComment(post: number, user: number, text: string): "added" | "same" | false {

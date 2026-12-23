@@ -1,10 +1,11 @@
-import { isOwner, reload, render, S } from "./app.js";
+import { drawTabs, isOwner, reload, render, S } from "./app.js";
+import { customerTalk, nameOf } from "./chat.js";
 import { at, glide, mapBox, marker, metres, orderLayers, picker, TASHKENT } from "./map.js";
 import { api, ask, BADGE_LABELS, billLines, button, empty, field, h, icon, money, pic, place, radios, stars, stepper, tag, tg, toast, toggle } from "./lib.js";
 
-const TITLES = Object.fromEntries([["orders", "Buyurtmalar"], ["bookings", "Bronlar"], ["menu", "Menyu"], ["stats", "Hisobot"], ["history", "Tarix"], ["reviews", "Baholar"], ["promos", "Promokodlar"], ["tables", "Stollar"], ["settings", "Sozlamalar"], ["news", "Xabar"], ["admins", "Adminlar"], ["map", "Xarita"]]);
+const TITLES = Object.fromEntries([["orders", "Buyurtmalar"], ["bookings", "Bronlar"], ["menu", "Menyu"], ["stats", "Hisobot"], ["history", "Tarix"], ["reviews", "Baholar"], ["promos", "Promokodlar"], ["tables", "Stollar"], ["settings", "Sozlamalar"], ["news", "Xabar"], ["admins", "Adminlar"], ["map", "Xarita"], ["chats", "Chat"]]);
 /** Ichki bo'lim nomi -> 3D ikonka. */
-const ART = { orders: "mine", bookings: "book" };
+const ART = { orders: "mine", bookings: "book", chats: "chat" };
 const go = (r) => { location.hash = `/admin/${r}`; };
 /** Amalni bajarib, ekranni yangilaydi; xatoda ham yangi holat ko'rinadi. */
 const act = async (method, args) => { try { return await api(method, args); } finally { await render(true); } };
@@ -16,7 +17,8 @@ const NEXT = (o, what, method, after) => o.next.filter((n) => n.status !== "conf
   if (!after) return act(method, args);
   try { await api(method, args); } finally { await after(); }
 }));
-const person = (o) => h("p", { className: "wrap" }, o.user, o.phone && [", ", h("a", { href: `tel:${o.phone}` }, o.phone)]);
+const person = (o) => h("div", { className: "split" }, h("p", { className: "wrap" }, h("span", null, nameOf({ name: o.user, verified: o.verified })), o.phone && [", ", h("a", { href: `tel:${o.phone}` }, o.phone)]),
+  h("button", { type: "button", className: "iconbtn glass", ariaLabel: `${o.user}: xabar yozish`, onclick: () => go(`chats/${o.uid}`) }, icon("chat")));
 
 const far = (g) => `${(metres(S.boot.cafe.geo, g) / 1000).toFixed(1)} km`;
 const route = (g) => h("p", { className: "small wrap" }, S.boot.cafe.geo && `Kafedan to'g'ri chiziqda ${far(g)}. `, "Yo'l: ",
@@ -40,10 +42,40 @@ async function home() {
     h("header", { className: "hero" }, h("p", null, "Bugungi tushum"), h("p", { className: "sum num" }, money(d.revenue)), h("p", null, d.total ? `${d.total} ta buyurtma tushdi` : "Bugun hali buyurtma yo'q")),
     h("div", { className: "tiles two" }, big("orders", d.orders, d.newOrders), big("bookings", d.bookings, d.newBookings)),
     h("div", { className: "panel glass" }, open("orders_open", "Buyurtma qabul qilish", d.orders_open), open("bookings_open", "Bron qabul qilish", d.bookings_open)),
+    h("button", { type: "button", className: "tile wide glass", onclick: () => go("chats") }, pic("chat", 76), h("span", null, h("strong", null, "Mijozlar bilan chat"), h("span", { className: "small muted" }, d.unread ? `${d.unread} ta mijoz javob kutyapti` : "Mijozga xabar yozing")), d.unread > 0 && h("span", { className: "tag new" }, String(d.unread))),
     h("button", { type: "button", className: "tile wide glass", onclick: () => go("map") }, pic("map", 76), h("span", null, h("strong", null, TITLES.map), h("span", { className: "small muted" }, "Buyurtmachilar qayerda"))),
     h("div", { className: "tiles three" }, Object.entries(TITLES).filter(([k]) => !ART[k] && k !== "map").map(([k, l]) =>
       h("button", { type: "button", className: "tile glass", onclick: () => go(k) }, pic(k, 56), h("span", null, l)))),
   ];
+}
+
+// --- Mijozlar bilan chat ---
+async function chats(id) {
+  if (id) return thread(Number(id));
+  const out = h("div", { className: "stack" });
+  let wait, last = 0, q = "";
+  const load = async () => {
+    const n = ++last, asked = q, list = await api("a.chats", { q });
+    if (n !== last) return;
+    out.replaceChildren(list.length ? h("ul", { className: "list glass" }, list.map((t) => h("li", null, h("button", { type: "button", className: "line", onclick: () => go(`chats/${t.id}`) },
+      h("span", { className: "ava", ariaHidden: "true" }, [...t.name][0]?.toUpperCase()),
+      h("span", null, h("strong", { className: "wrap" }, nameOf(t)), h("span", { className: "small muted one" }, t.text ? `${t.mine ? "Siz: " : ""}${t.text}` : t.phone ?? "Hali yozishmagan")),
+      h("span", { className: "when small muted" }, t.at, t.unread > 0 && h("span", { className: "tag new" }, String(t.unread)))))))
+      : asked ? empty("Topilmadi", "Mijozning ismi, telefoni yoki username'i bilan qidiring.", null, "chat") : empty("Hali suhbat yo'q", "Mijoz yozsa, shu yerda chiqadi. O'zingiz yozish uchun yuqoridan mijozni qidiring.", null, "chat"));
+  };
+  await load();
+  const timer = setInterval(() => { if (!out.isConnected) clearInterval(timer); else if (!document.hidden) load().catch(() => {}); }, 8000);
+  return [h("div", { className: "search" }, h("input", { type: "search", name: "q", maxLength: 60, ariaLabel: "Mijoz qidirish", placeholder: "Mijoz ismi, telefoni yoki @username", oninput: (e) => {
+    clearTimeout(wait); q = e.target.value.trim(); wait = setTimeout(() => load().catch((err) => toast(err.message)), 300);
+  } })), out];
+}
+async function thread(id) {
+  const [u, talk] = await Promise.all([api("a.customer", { id }), customerTalk(id)]);
+  api("unread").then((n) => { S.boot.unread = n; drawTabs(); }, () => {});
+  const name = h("strong", { className: "wrap" }, nameOf(u));
+  return [h("section", { className: "panel glass who" },
+    h("p", null, name, h("br"), h("span", { className: "small" }, u.done ? `${u.done} ta buyurtma, ${money(u.spent)}` : "Hali buyurtmasi yetkazilmagan", h("br"), u.phone && h("a", { href: `tel:${u.phone}` }, u.phone), u.phone && u.username && ", ", u.username && h("a", { href: `https://t.me/${u.username}`, target: "_blank", rel: "noreferrer" }, `@${u.username}`))),
+    h("label", { className: "switch" }, "Galochka", toggle("Tasdiqlangan mijoz galochkasi", u.verified, async (on) => { await api("a.verify", { id, on }); name.replaceChildren(...nameOf({ ...u, verified: on }).filter(Boolean)); }))), ...talk];
 }
 
 // --- Xarita: buyurtmachilar joylashuvi ---
@@ -490,7 +522,7 @@ async function admins(owner) {
 
 export async function adminScreen(section, ...rest) {
   if (!section || !Object.hasOwn(TITLES, section)) return home();
-  const body = await { orders, bookings, menu, tables, settings, stats, history, reviews, promos, news, map: mapScreen, admins: () => admins(isOwner()) }[section](...rest);
+  const body = await { orders, bookings, menu, tables, settings, stats, history, reviews, promos, news, chats, map: mapScreen, admins: () => admins(isOwner()) }[section](...rest);
   const title = section === "tables" && rest[0] ? "Stol QR kodi" : rest[0] === "combo" ? "Yangi kombo" : rest[0] === "new" ? "Yangi taom" : rest[0] === "item" ? "Taomni tahrirlash" : rest[0] === "cafe" ? "Kafe joylashuvi" : rest[0] === "cat" ? "Bo'limni tahrirlash" : TITLES[section];
   return [
     h("header", { className: "subhead" }, h("button", { type: "button", className: "iconbtn glass", ariaLabel: "Orqaga", onclick: () => { location.hash = rest.length ? `/admin/${section}` : "/admin"; } }, icon("back")),

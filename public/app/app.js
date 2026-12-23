@@ -1,5 +1,6 @@
 import { adminScreen } from "./admin.js";
 import { preview } from "./map.js";
+import { chatScreen } from "./chat.js";
 import { postsScreen } from "./posts.js";
 import { pinScreen, profileScreen } from "./profile.js";
 import { api, ask, badges, billLines, button, calm, celebrate, dragRows, empty, field, fly, h, icon, inTelegram, money, pic, place, pop, radios, receipt, signature, skeleton, stars, stepper, tag, tg, toast } from "./lib.js";
@@ -71,19 +72,22 @@ function setQty(key, qty, from) {
 // --- Navigatsiya ---
 export const go = (route) => { location.hash = `/${route}`; };
 const route = () => (location.hash.startsWith("#/") ? location.hash.slice(2) : "menu").split("/");
-const TABS = [["menu", "Menyu"], ["posts", "Postlar"], ["book", "Bron"], ["mine", "Buyurtma"], ["profile", "Profil"], ["admin", "Admin"]];
+const TABS = [["menu", "Menyu"], ["posts", "Postlar"], ["book", "Bron"], ["mine", "Buyurtma"], ["chat", "Chat"], ["profile", "Profil"], ["admin", "Admin"]];
 
 export function drawTabs() {
   const bar = $("tabs"), cur = route()[0];
-  const tabs = TABS.filter(([k]) => k !== "admin" || S.boot.admin);
+  const tabs = TABS.filter(([k]) => (k === "admin" ? S.boot.admin : k !== "chat" || !S.boot.admin));
   if (bar.children.length !== tabs.length + 1) {
     bar.hidden = false;
     bar.style.setProperty("--n", tabs.length);
     bar.replaceChildren(h("span", { className: "pill", ariaHidden: "true" }), ...tabs.map(([k, l]) =>
-      h("button", { type: "button", onclick: () => go(k) }, pic(k, 30), h("span", null, l), k === "posts" && h("b", { className: "fresh num" }))));
+      h("button", { type: "button", onclick: () => go(k) }, pic(k, 30), h("span", null, l), h("b", { className: "fresh num" }))));
   }
-  const fresh = bar.querySelector(".fresh"), news = S.boot.newPosts;
-  fresh.hidden = !news; fresh.textContent = news > 9 ? "9+" : String(news); fresh.ariaLabel = `${news} ta yangi post`;
+  const news = { posts: [S.boot.newPosts, "yangi post"], chat: [S.boot.unread, "yangi xabar"], admin: [S.boot.unread, "javob kutayotgan suhbat"] };
+  tabs.forEach(([k], i) => {
+    const [n = 0, what] = news[k] ?? [], b = bar.children[i + 1].lastChild;
+    b.hidden = !n; b.textContent = n > 9 ? "9+" : String(n); b.ariaLabel = `${n} ta ${what}`;
+  });
   const n = tabs.findIndex(([k]) => k === cur);
   bar.firstChild.style.opacity = n < 0 ? 0 : 1;
   if (n >= 0) bar.style.setProperty("--i", n);
@@ -108,7 +112,7 @@ function drawCartbar() {
 
 let turn = 0, poll, lastSpot = 0;
 /** Ekran tartibi: o'ngdagi ekran o'ngdan, chapdagisi chapdan kirib keladi. */
-const spot = ([name, ...rest]) => ({ menu: 0, item: 0.3, cart: 0.6, posts: 1, book: 2, mine: 3, profile: 4, admin: 5 }[name] ?? 0) + rest.length * 0.1;
+const spot = ([name, ...rest]) => ({ menu: 0, item: 0.3, cart: 0.6, posts: 1, book: 2, mine: 3, chat: 3.500, profile: 4, admin: 5 }[name] ?? 0) + rest.length * 0.1;
 export async function render(keepScroll = false) {
   const mine = ++turn;
   clearInterval(poll);
@@ -116,7 +120,7 @@ export async function render(keepScroll = false) {
   const back = ["item", "cart"].includes(name) || (["admin", "profile", "posts"].includes(name) && rest.length > 0);
   if (tg?.BackButton) back ? tg.BackButton.show() : tg.BackButton.hide();
   drawTabs(); drawCartbar();
-  const screen = { menu: () => menuScreen(keepScroll), item: itemScreen, cart: rest[0] === "pin" ? pinScreen : cartScreen, profile: profileScreen, posts: postsScreen, book: bookScreen, mine: mineScreen, admin: S.boot.admin ? adminScreen : menuScreen }[name] ?? menuScreen;
+  const screen = { menu: () => menuScreen(keepScroll), item: itemScreen, cart: rest[0] === "pin" ? pinScreen : cartScreen, profile: profileScreen, posts: postsScreen, chat: S.boot.admin ? () => adminScreen("chats") : chatScreen, book: bookScreen, mine: mineScreen, admin: S.boot.admin ? adminScreen : menuScreen }[name] ?? menuScreen;
   const wait = keepScroll ? 0 : setTimeout(() => mine === turn && view.replaceChildren(skeleton()), 120);
   let nodes;
   try {
@@ -127,7 +131,7 @@ export async function render(keepScroll = false) {
   }
   clearTimeout(wait);
   if (mine !== turn) return;
-  view.replaceChildren(...nodes.flat().filter(Boolean), ...(back ? [] : [signature()]));
+  view.replaceChildren(...nodes.flat().filter(Boolean), ...(back || name === "chat" ? [] : [signature()]));
   const chip = view.querySelector('.chips [aria-current="true"]');
   if (chip) chip.parentElement.scrollLeft = chip.offsetLeft - 16;
   const now = spot([name, ...rest]);
@@ -542,6 +546,16 @@ async function start() {
     view.replaceChildren(empty("Ochilmadi", e.message, button("Qayta urinish", "primary", start)));
     return;
   }
+  // Botdagi tugma kerakli sahifani so'ragan bo'lsa (?go=chat), "orqaga" undan bosh bo'limga qaytaradi.
+  const to = new URLSearchParams(location.search).get("go");
+  if (/^[a-z]+(\/[a-z0-9]+)*$/.test(to ?? "") && !location.hash.startsWith("#/")) {
+    history.replaceState(null, "", `#/${to.includes("/") ? to.slice(0, to.lastIndexOf("/")) : "menu"}`);
+    history.pushState(null, "", `#/${to}`);
+  }
+  setInterval(async () => {
+    if (document.hidden) return;
+    try { S.boot.unread = await api("unread"); drawTabs(); } catch { /* keyingi safar qayta uriniladi */ }
+  }, 20000);
   addEventListener("hashchange", () => render());
   dragRows();
   // Uzoq vaqt fonda turgan bo'lsa, narx va stop-list yangilanadi.

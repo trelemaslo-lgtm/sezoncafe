@@ -18,7 +18,7 @@ const PATHS = {
   back: "M15 5l-7 7 7 7", next: "M9 5l7 7-7 7", target: "M12 3v3M12 18v3M3 12h3M18 12h3M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z", edit: "M5 19h3L19 8l-3-3L5 16z",
   heart: "M12 20s-7.500-4.600-7.500-10.200A4.200 4.200 0 0 1 12 7.300a4.200 4.200 0 0 1 7.500 2.500C19.500 15.400 12 20 12 20z",
   star: "M12 4l2.500 5.200 5.700.8-4.100 4 1 5.700-5.100-2.700-5.100 2.700 1-5.700-4.100-4 5.700-.8z",
-  chat: "M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", photo: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3.500 17l5-5 4 4 3-3 5 4.500M15.500 9.500h.01",
+  send: "M12 19V5M6 11l6-6 6 6", chat: "M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z", photo: "M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM3.500 17l5-5 4 4 3-3 5 4.500M15.500 9.500h.01",
   combo: "M4 13h16M6 13a6 6 0 0 1 12 0M5 17h14M12 7V5", close: "M6 6l12 12M18 6L6 18",
   flame: "M12 3c1 3.500 5 5.500 5 10.500a5 5 0 0 1-10 0c0-2 .8-3.300 2-4.500.2 1.500.9 2.300 1.700 2.600C10.500 8.500 11 5.500 12 3z", spark: "M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z", crown: "M4 18h16M4.500 15L4 7l4.500 3.500L12 5l3.500 5.500L20 7l-.5 8z",
   plus: "M12 6v12M6 12h12", minus: "M6 12h12", pin: "M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zM12 8v4M10 10h4",
@@ -73,6 +73,18 @@ export function signature() {
     return s;
   };
   return h("footer", { className: "sign glass" }, h("span", { className: "small muted" }, "Designed and created by"), h("span", { className: "mark" }, sprig(), h("strong", null, "711 GROUP"), sprig()));
+}
+
+/** Tasdiqlangan mijoz belgisi (kamida 5 ta yetkazilgan buyurtma yoki admin bergan). */
+export function tick() {
+  const NS = "http://www.w3.org/2000/svg", s = document.createElementNS(NS, "svg"), n = 9;
+  const at = (i, r) => { const a = (i * Math.PI) / n - Math.PI / 2; return `${(12 + r * Math.cos(a)).toFixed(2)} ${(12 + r * Math.sin(a)).toFixed(2)}`; };
+  const seal = document.createElementNS(NS, "path"), check = document.createElementNS(NS, "path");
+  seal.setAttribute("d", `M${at(-1, 9.6)}${Array.from({ length: n }, (_, i) => `Q${at(i * 2, 13.2)} ${at(i * 2 + 1, 9.6)}`).join("")}Z`);
+  check.setAttribute("d", "M7.800 12.400l2.900 2.900 5.600-6");
+  s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("class", "tick"); s.setAttribute("role", "img"); s.setAttribute("aria-label", "Tasdiqlangan mijoz");
+  s.append(seal, check);
+  return s;
 }
 
 /** 3D ikonka (public/app/icons). */

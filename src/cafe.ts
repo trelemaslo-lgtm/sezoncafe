@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { type Api, Bot, GrammyError, InlineKeyboard } from "grammy";
 import type { Update } from "grammy/types";
 import { adminHandlers, meet } from "./admin";
+import { customerSays } from "./chat";
 import { ApiError, createApi, verifyInitData } from "./api";
 import { customerHandlers } from "./customer";
 import { bookingText, esc, parsePhone } from "./format";
@@ -96,6 +97,10 @@ export function createBot(token: string, setupCode: string, appUrl: string, stor
     if (s?.k === "order") await customer.onOrder(ctx, s);
     else if (s?.k === "book") await customer.onBook(ctx, s);
     else if (s?.k === "adm" && store.isAdmin(ctx.from.id)) await admin.onInput(ctx, s);
+    else if (ctx.message.text && !ctx.message.text.startsWith("/") && !store.isAdmin(ctx.from.id))
+      // Mijoz bot chatiga shunchaki yozsa ham, xabari kafega yetadi.
+      await ctx.reply(await customerSays(ctx.api, store, appUrl, ctx.from.id, ctx.message.text.slice(0, 1000), null)
+        ? "✅ Xabaringiz kafega yuborildi. Javob shu yerga va ilovadagi «Chat» bo'limiga keladi." : "Juda ko'p xabar yozdingiz. Birozdan keyin davom eting.");
     else await start(ctx, "Quyidagi tugmalardan birini tanlang 👇");
   });
   return root;
@@ -168,7 +173,7 @@ export class Cafe extends DurableObject<Env> {
     const user = await verifyInitData(initData, this.token, Date.now());
     if (!user) return fail(401, "Seans tugadi. Ilovani yopib, botdan qayta oching.");
     try {
-      const api = createApi(this.store, (await this.ready()).api);
+      const api = createApi(this.store, (await this.ready()).api, this.env.APP_URL);
       const data = args instanceof Uint8Array ? await api.upload(user.id, method, args) : await api.call(user, method, args);
       await this.schedule();
       return { status: 200, body: JSON.stringify({ data: data ?? null }) };

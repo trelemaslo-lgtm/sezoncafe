@@ -1,6 +1,6 @@
 import { drawTabs, go, item, logo, render, S } from "./app.js";
 import { shrink } from "./admin.js";
-import { api, ask, button, empty, field, h, icon, money, pic, pop, tg, toast } from "./lib.js";
+import { api, ask, button, empty, field, h, icon, money, pic, pop, tg, tick, toast } from "./lib.js";
 
 /** Yuklangan lenta. Izohlardan qaytilganda ro'yxat va turgan joy saqlanadi. */
 const feed = { list: [], more: false, y: 0, back: false };
@@ -107,7 +107,7 @@ async function threadScreen(id) {
   const drawPost = () => { title.textContent = p.comments ? `Izohlar, ${p.comments} ta` : "Hali izoh yo'q"; post.replaceChildren(card(p, true, () => text.focus())); };
   const row = (c) => {
     const li = h("li", null, c.official ? cafeFace() : h("span", { className: "ava", ariaHidden: "true" }, [...c.name][0]?.toUpperCase()),
-      h("div", null, h("p", null, h("strong", null, c.name), c.official && h("span", { className: "tag new" }, "Kafe"), h("br"), h("span", { className: "small muted" }, c.at)), h("p", null, c.text)),
+      h("div", null, h("p", null, h("strong", null, c.name), c.verified && tick(), c.official && h("span", { className: "tag new" }, "Kafe"), h("br"), h("span", { className: "small muted" }, c.at)), h("p", null, c.text)),
       c.canDelete && h("button", { type: "button", className: "iconbtn", ariaLabel: "Izohni o'chirish", onclick: async () => {
         if (!(await ask("Izoh o'chirilsinmi?"))) return;
         try { await api("deleteComment", { id: c.id }); li.remove(); p.comments--; drawPost(); } catch (e) { toast(e.message); }

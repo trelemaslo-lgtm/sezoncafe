@@ -3,6 +3,7 @@ import { BOOKING_STATUS, bookingText, esc, money, orderStatus, orderText, parseM
 import {
   type AdminState, type Booking, type BookingStatus, nextBookingStatuses, nextOrderStatuses, type Order, type OrderStatus,
   type SettingKey, type Store,
+  VERIFY_ORDERS,
 } from "./store";
 import { DAY, dayStart, fmtDateTime, parseHHMM } from "./time";
 import { B, type Ctx, HTML, mainKeyboard, notify, show } from "./ui";
@@ -50,9 +51,13 @@ const contactLine = (store: Store) => {
   const phone = store.settings().phone;
   return phone ? `\nSavollar uchun: ${esc(phone)}` : "";
 };
+const justVerified = (store: Store, o: Order) => {
+  const u = o.status === "done" && store.customer(o.user_id);
+  return !!u && u.done === VERIFY_ORDERS && !!u.verified;
+};
 /** Mijozga buyurtma holati haqida xabar. */
 export const notifyOrder = (api: Api, store: Store, o: Order) =>
-  notify(api, o.user_id, `Buyurtma №${o.id}: <b>${orderStatus(o)}</b>${o.status === "rejected" || o.status === "cancelled" ? contactLine(store) : ""}${o.status === "done" ? "\nIlovadagi «Buyurtma» bo'limida baholab qo'ysangiz, xursand bo'lamiz." : ""}`);
+  notify(api, o.user_id, `Buyurtma №${o.id}: <b>${orderStatus(o)}</b>${o.status === "rejected" || o.status === "cancelled" ? contactLine(store) : ""}${o.status === "done" ? "\nIlovadagi «Buyurtma» bo'limida baholab qo'ysangiz, xursand bo'lamiz." : ""}${justVerified(store, o) ? `\n\n✅ Bu ${VERIFY_ORDERS}-buyurtmangiz: siz endi tasdiqlangan mijozsiz, ismingiz yonida galochka turadi.` : ""}`);
 /** Mijozga bron holati haqida xabar (keldi/kelmadi haqida yozilmaydi). */
 export async function notifyBooking(api: Api, store: Store, b: Booking) {
   if (b.status === "confirmed") await notify(api, b.user_id, `Broningiz tasdiqlandi, kutib qolamiz!\n\n${bookingText(b, false)}`);
