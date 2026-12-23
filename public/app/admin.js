@@ -3,9 +3,9 @@ import { customerTalk, nameOf } from "./chat.js";
 import { at, glide, mapBox, marker, metres, orderLayers, picker, TASHKENT } from "./map.js";
 import { api, ask, BADGE_LABELS, billLines, button, empty, field, h, icon, money, pic, place, radios, stars, stepper, tag, tg, toast, toggle } from "./lib.js";
 
-const TITLES = Object.fromEntries([["orders", "Buyurtmalar"], ["bookings", "Bronlar"], ["menu", "Menyu"], ["stats", "Hisobot"], ["history", "Tarix"], ["reviews", "Baholar"], ["promos", "Promokodlar"], ["tables", "Stollar"], ["settings", "Sozlamalar"], ["news", "Xabar"], ["admins", "Adminlar"], ["map", "Xarita"], ["chats", "Chat"]]);
+const TITLES = Object.fromEntries([["orders", "Buyurtmalar"], ["bookings", "Bronlar"], ["menu", "Menyu"], ["stats", "Hisobot"], ["history", "Tarix"], ["reviews", "Baholar"], ["promos", "Promokodlar"], ["tables", "Stollar"], ["settings", "Sozlamalar"], ["news", "Xabar"], ["admins", "Adminlar"], ["map", "Xarita"], ["chats", "Chat"], ["clients", "Mijozlar"]]);
 /** Ichki bo'lim nomi -> 3D ikonka. */
-const ART = { orders: "mine", bookings: "book", chats: "chat" };
+const ART = { orders: "mine", bookings: "book", chats: "chat", clients: "profile" };
 const go = (r) => { location.hash = `/admin/${r}`; };
 /** Amalni bajarib, ekranni yangilaydi; xatoda ham yangi holat ko'rinadi. */
 const act = async (method, args) => { try { return await api(method, args); } finally { await render(true); } };
@@ -43,6 +43,7 @@ async function home() {
     h("div", { className: "tiles two" }, big("orders", d.orders, d.newOrders), big("bookings", d.bookings, d.newBookings)),
     h("div", { className: "panel glass" }, open("orders_open", "Buyurtma qabul qilish", d.orders_open), open("bookings_open", "Bron qabul qilish", d.bookings_open)),
     h("button", { type: "button", className: "tile wide glass", onclick: () => go("chats") }, pic("chat", 76), h("span", null, h("strong", null, "Mijozlar bilan chat"), h("span", { className: "small muted" }, d.unread ? `${d.unread} ta mijoz javob kutyapti` : "Mijozga xabar yozing")), d.unread > 0 && h("span", { className: "tag new" }, String(d.unread))),
+    h("button", { type: "button", className: "tile wide glass", onclick: () => go("clients") }, pic("profile", 76), h("span", null, h("strong", null, "Mijozlar va galochka"), h("span", { className: "small muted" }, "Istalgan mijozga galochka bering"))),
     h("button", { type: "button", className: "tile wide glass", onclick: () => go("map") }, pic("map", 76), h("span", null, h("strong", null, TITLES.map), h("span", { className: "small muted" }, "Buyurtmachilar qayerda"))),
     h("div", { className: "tiles three" }, Object.entries(TITLES).filter(([k]) => !ART[k] && k !== "map").map(([k, l]) =>
       h("button", { type: "button", className: "tile glass", onclick: () => go(k) }, pic(k, 56), h("span", null, l)))),
@@ -69,6 +70,31 @@ async function chats(id) {
     clearTimeout(wait); q = e.target.value.trim(); wait = setTimeout(() => load().catch((err) => toast(err.message)), 300);
   } })), out];
 }
+
+// --- Mijozlar va galochka ---
+async function clients() {
+  const list = h("ul", { className: "list glass" }), out = h("div", { className: "stack" });
+  let wait, last = 0, q = "", shown = 0;
+  const row = (u) => {
+    const name = h("strong", { className: "wrap" }, nameOf(u));
+    return h("li", { className: "client" },
+      h("button", { type: "button", className: "line", onclick: () => go(`chats/${u.id}`) }, h("span", { className: "ava", ariaHidden: "true" }, [...u.name][0]?.toUpperCase()),
+        h("span", null, name, h("span", { className: "small muted one" }, [u.done ? `${u.done} ta buyurtma` : "Buyurtmasi yo'q", u.phone].filter(Boolean).join(", ")))),
+      toggle(`${u.name}: galochka`, u.verified, async (on) => { await api("a.verify", { id: u.id, on }); name.replaceChildren(...nameOf({ ...u, verified: on }).filter(Boolean)); toast(on ? "Galochka berildi." : "Galochka olindi."); }));
+  };
+  const load = async (next) => {
+    const n = ++last, r = await api("a.customers", { q, offset: next ? shown : 0 });
+    if (n !== last) return;
+    if (!next) { list.replaceChildren(); shown = 0; }
+    list.append(...r.list.map(row)); shown += r.list.length;
+    out.replaceChildren(...(shown ? [list, r.more && button("Yana ko'rsatish", "block", () => load(true))].filter(Boolean) : [empty("Topilmadi", "Mijozning ismi, telefoni yoki username'i bilan qidiring.", null, "profile")]));
+  };
+  await load();
+  return [h("div", { className: "search" }, h("input", { type: "search", name: "q", maxLength: 60, ariaLabel: "Mijoz qidirish", placeholder: "Mijoz ismi, telefoni yoki @username", oninput: (e) => {
+    clearTimeout(wait); q = e.target.value.trim(); wait = setTimeout(() => load().catch((err) => toast(err.message)), 300);
+  } })), h("p", { className: "small muted" }, "5 ta buyurtmadan keyin galochka o'zi beriladi. Tugma bilan istalgan payt berasiz yoki olasiz."), out];
+}
+
 async function thread(id) {
   const [u, talk] = await Promise.all([api("a.customer", { id }), customerTalk(id)]);
   api("unread").then((n) => { S.boot.unread = n; drawTabs(); }, () => {});
@@ -522,7 +548,7 @@ async function admins(owner) {
 
 export async function adminScreen(section, ...rest) {
   if (!section || !Object.hasOwn(TITLES, section)) return home();
-  const body = await { orders, bookings, menu, tables, settings, stats, history, reviews, promos, news, chats, map: mapScreen, admins: () => admins(isOwner()) }[section](...rest);
+  const body = await { orders, bookings, menu, tables, settings, stats, history, reviews, promos, news, chats, clients, map: mapScreen, admins: () => admins(isOwner()) }[section](...rest);
   const title = section === "tables" && rest[0] ? "Stol QR kodi" : rest[0] === "combo" ? "Yangi kombo" : rest[0] === "new" ? "Yangi taom" : rest[0] === "item" ? "Taomni tahrirlash" : rest[0] === "cafe" ? "Kafe joylashuvi" : rest[0] === "cat" ? "Bo'limni tahrirlash" : TITLES[section];
   return [
     h("header", { className: "subhead" }, h("button", { type: "button", className: "iconbtn glass", ariaLabel: "Orqaga", onclick: () => { location.hash = rest.length ? `/admin/${section}` : "/admin"; } }, icon("back")),

@@ -54,7 +54,7 @@ export interface Post { id: number; text: string; photo: string | null; item_id:
 /** official: izohni kafe admini yozgan. */
 export interface Comment { id: number; post_id: number; user_id: number; user_name: string; text: string; created_at: number; official: number; verified: number }
 export interface Message { id: number; user_id: number; admin_id: number | null; admin_name: string | null; text: string; created_at: number; read: number }
-export interface Customer { id: number; name: string; phone: string | null; username: string | null; verified: number; done: number; spent: number }
+export interface Customer { id: number; name: string; phone: string | null; username: string | null; verified: number; done: number; spent?: number }
 export interface Thread { id: number; name: string; phone: string | null; verified: number; text: string | null; admin_id: number | null; created_at: number | null; unread: number }
 
 export interface OrderState {
@@ -612,6 +612,14 @@ export class Store {
   unread = (user: number) => this.isAdmin(user)
     ? this.one<{ n: number }>("SELECT count(DISTINCT user_id) n FROM messages WHERE read = 0 AND admin_id IS NULL")!.n
     : this.one<{ n: number }>("SELECT count(*) n FROM messages WHERE read = 0 AND user_id = ? AND admin_id IS NOT NULL", user)!.n;
+  /** Hamma mijozlar, ko'p buyurtma qilgani birinchi. */
+  customers(q: string, offset: number, limit: number): Customer[] {
+    const digits = q.replace(/\D/g, "");
+    return this.all<Customer>(
+      `SELECT u.id, u.name, u.phone, u.username, ${VERIFIED} verified, ${DONE_ORDERS} done FROM users u
+       WHERE ? = '' OR instr(lower(u.name), lower(?)) OR instr(coalesce(u.username, ''), lower(?)) OR (length(?) > 2 AND instr(coalesce(u.phone, ''), ?))
+       ORDER BY done DESC, u.name, u.id LIMIT ? OFFSET ?`, q, q, q.replace(/^@/, "") || q, digits, digits, limit, offset);
+  }
   /** q bo'sh: suhbatlar, oxirgisi birinchi. Aks holda ism, telefon yoki username bo'yicha hamma mijozlar. */
   threads(q: string): Thread[] {
     const digits = q.replace(/\D/g, "");

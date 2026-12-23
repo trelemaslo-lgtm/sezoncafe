@@ -72,7 +72,7 @@ export function signature() {
     for (const [x, y, t] of [[13, 5, 8], [10.500, 15, -48], [10.500, 17, 50], [11.500, 26, -62], [12.500, 28, 38], [16.500, 36, -76], [18, 38, 24]]) add("M0 0C-4.500-3.500-4-9 0-12C4-9 4.500-3.500 0 0Z", t, x, y);
     return s;
   };
-  return h("footer", { className: "sign glass" }, h("span", { className: "small muted" }, "Designed and created by"), h("span", { className: "mark" }, sprig(), h("strong", null, "711 GROUP"), sprig()));
+  return h("footer", { className: "sign" }, h("span", { className: "muted" }, "Designed and created by"), h("span", { className: "mark" }, sprig(), h("strong", null, "711 GROUP"), sprig()));
 }
 
 /** Tasdiqlangan mijoz belgisi (kamida 5 ta yetkazilgan buyurtma yoki admin bergan). */

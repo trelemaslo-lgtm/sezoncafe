@@ -348,6 +348,10 @@ export function createApi(store: Store, tg: Api, appUrl: string) {
     "a.chats": (a) => store.threads(str(a.q, 60, "Qidiruv")).map((t) => ({
       id: t.id, name: t.name, phone: t.phone, verified: !!t.verified, text: t.text, mine: t.admin_id !== null, unread: t.unread, at: t.created_at && ago(t.created_at, store.clock()),
     })),
+    "a.customers": (a) => {
+      const list = store.customers(str(a.q, 60, "Qidiruv"), int(a.offset ?? 0, 0), CHAT_PAGE + 1);
+      return { more: list.length > CHAT_PAGE, list: list.slice(0, CHAT_PAGE).map((u) => ({ ...u, verified: !!u.verified })) };
+    },
     "a.customer": (a) => customerView(int(a.id)),
     "a.chat": (a) => chat(customerView(int(a.id)).id, "a", a),
     "a.say": async (a, user) => {

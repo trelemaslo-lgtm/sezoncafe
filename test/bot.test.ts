@@ -574,6 +574,9 @@ describe("mini app", () => {
     await boot(BOB);
     await a.call(user(OWNER), "a.verify", { id: BOB, on: true });
     expect((await boot(BOB)).verified).toBe(true);
+    expect(await a.call(user(OWNER), "a.customers", { q: "" })).toMatchObject({ more: false, list: [{ id: ANN, done: 5, verified: true }, {}, {}] });
+    expect(await a.call(user(OWNER), "a.customers", { q: "U3" })).toMatchObject({ list: [{ id: BOB, done: 0, verified: true }] });
+    expect(await err(a.call(user(ANN), "a.customers", { q: "" }) as any)).toContain("Ruxsat");
     await a.call(user(OWNER), "a.savePost", { text: "Post" });
     expect(await a.call(user(BOB), "comment", { id: 1, text: "Zo'r" })).toMatchObject({ list: [{ verified: true }] });
   }));

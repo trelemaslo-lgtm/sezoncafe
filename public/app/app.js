@@ -131,7 +131,7 @@ export async function render(keepScroll = false) {
   }
   clearTimeout(wait);
   if (mine !== turn) return;
-  view.replaceChildren(...nodes.flat().filter(Boolean), ...(back || name === "chat" ? [] : [signature()]));
+  view.replaceChildren(...nodes.flat().filter(Boolean), ...(!back && (name === "menu" || name === "profile") ? [signature()] : []));
   const chip = view.querySelector('.chips [aria-current="true"]');
   if (chip) chip.parentElement.scrollLeft = chip.offsetLeft - 16;
   const now = spot([name, ...rest]);

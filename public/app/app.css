@@ -470,14 +470,13 @@ fieldset { margin-inline: 0; padding: 0; border: 0; min-width: 0; }
 .hero::after { content: ""; position: absolute; inset: -60% -20% auto 30%; height: 160%; border-radius: 50%; background: radial-gradient(closest-side, var(--btn-edge), transparent); opacity: 0.55; pointer-events: none; }
 
 /* Imzo */
-.sign { display: grid; justify-items: center; gap: var(--space-2xs); padding: var(--space-lg) var(--space-md); border-radius: var(--radius-card); text-align: center; }
-.view > .sign { margin-top: var(--space-xl); }
-.sign .mark { display: flex; align-items: center; justify-content: center; gap: var(--space-sm); }
-.sign strong { padding-block: 0.06em; background: linear-gradient(100deg, var(--sign-1) 0 28%, var(--sign-2) 40%, var(--sign-3) 50%, var(--sign-2) 60%, var(--sign-1) 72% 100%) 100% 0 / 280% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 2.25rem; font-weight: 800; letter-spacing: -0.01em; line-height: 1.15; white-space: nowrap; animation: glow 7s ease-in-out infinite; }
-.sign svg { flex: none; width: 34px; height: 50px; fill: var(--sign-2); stroke: var(--sign-2); stroke-width: 1.4; stroke-linecap: round; }
+.sign { display: grid; justify-items: center; font-size: var(--text-xs); text-align: center; }
+.view > .sign { margin-top: var(--space-lg); }
+.sign .mark { display: flex; align-items: center; justify-content: center; gap: var(--space-2xs); }
+.sign strong { padding-block: 0.06em; background: linear-gradient(100deg, var(--sign-1) 0 28%, var(--sign-2) 40%, var(--sign-3) 50%, var(--sign-2) 60%, var(--sign-1) 72% 100%) 100% 0 / 280% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 1.0625rem; font-weight: 750; letter-spacing: -0.01em; line-height: 1.15; white-space: nowrap; animation: glow 7s ease-in-out infinite; }
+.sign svg { flex: none; width: 13px; height: 19px; fill: var(--sign-2); stroke: var(--sign-2); stroke-width: 1.4; stroke-linecap: round; }
 .sign svg:last-child { scale: -1 1; }
 @keyframes glow { 0%, 25% { background-position: 100% 0; } 75%, 100% { background-position: 0 0; } }
-@media (max-width: 359px) { .sign strong { font-size: 1.8rem; } }
 @media (prefers-reduced-motion: reduce) { .sign strong { animation: none; } .sign strong { background-position: 50% 0; } }
 @media (prefers-reduced-transparency: reduce) { .btn:not(.primary), .iconbtn.glass, .mapcard { background: var(--glass-solid); } .glass:not(.lens) { -webkit-backdrop-filter: none; backdrop-filter: none; } }
 
@@ -512,3 +511,6 @@ fieldset { margin-inline: 0; padding: 0; border: 0; min-width: 0; }
 .tile.wide { position: relative; }
 .tile.wide > .tag { position: absolute; inset: 50% var(--space-md) auto auto; translate: 0 -50%; }
 @media (prefers-reduced-motion: reduce) { .msg.fresh-in { animation: none; } }
+/* Mijozlar ro'yxati: bosilsa suhbat, yonida galochka tugmasi */
+.client { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); }
+.client .line { grid-template-columns: 48px minmax(0, 1fr); }
