@@ -1,5 +1,5 @@
 import { adminScreen } from "./admin.js";
-import { preview } from "./map.js";
+import { preview, warmMap } from "./map.js";
 import { chatScreen } from "./chat.js";
 import { storyRow } from "./stories.js";
 import { postsScreen } from "./posts.js";
@@ -371,6 +371,7 @@ function cartScreen() {
   }));
   const where = h("div", { className: "stack" }, saved, field("Manzil", address), geoView);
   const cardNote = h("p", { className: "notice small wrap" }, `Karta raqami: ${c.card}`);
+  if (f.type === "delivery") warmMap();
   const sync = () => { where.hidden = f.type !== "delivery"; cardNote.hidden = f.pay !== "card" || !c.card; drawBill(); };
 
   async function send() {

@@ -22,6 +22,8 @@ import f14 from "../public/app/vendor/maplibre-gl.css";
 import f15 from "../public/app/vendor/maplibre-gl.mjs";
 import f16 from "../public/app/vendor/maplibre-gl-worker.mjs";
 // @ts-expect-error: fayl kod emas, bayt sifatida olinadi
+import f21 from "../public/app/map-style.js";
+// @ts-expect-error: fayl kod emas, bayt sifatida olinadi
 import f20 from "../public/app/stories.js";
 // @ts-expect-error: fayl kod emas, bayt sifatida olinadi
 import f19 from "../public/app/chat.js";
@@ -96,6 +98,7 @@ const FILES: Record<string, ArrayBuffer> = {
   "posts.js": f18,
   "chat.js": f19,
   "stories.js": f20,
+  "map-style.js": f21,
 };
 const etags = new Map<string, string>();
 
@@ -112,7 +115,8 @@ export async function serveApp(path: string, req: Request): Promise<Response> {
   const ext = name.split(".").pop()!;
   const headers = {
     etag, "content-type": TYPES[ext]!, "x-content-type-options": "nosniff",
-    "cache-control": ext === "woff2" ? "public, max-age=2592000" : "no-cache",
+    // vendor/ fayllari manzilida versiyasi bor (?v=), shuning uchun qayta so'ralmaydi.
+    "cache-control": name.startsWith("vendor/") && new URL(req.url).searchParams.has("v") ? "public, max-age=31536000, immutable" : ext === "woff2" ? "public, max-age=2592000" : "no-cache",
   };
   const seen = req.headers.get("if-none-match")?.replace(/^W\//, "");
   return seen === etag ? new Response(null, { status: 304, headers }) : new Response(body, { headers });

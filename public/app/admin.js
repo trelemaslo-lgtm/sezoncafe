@@ -1,7 +1,7 @@
 import { drawTabs, isOwner, reload, render, S } from "./app.js";
 import { storyForm } from "./stories.js";
 import { customerTalk, nameOf } from "./chat.js";
-import { at, glide, mapBox, marker, metres, orderLayers, picker, TASHKENT } from "./map.js";
+import { at, distance, glide, mapBox, marker, metres, orderLayers, picker, TASHKENT, warmMap } from "./map.js";
 import { api, ask, BADGE_LABELS, billLines, button, empty, field, h, icon, money, pic, place, radios, stars, stepper, tag, tg, toast, toggle } from "./lib.js";
 
 const TITLES = Object.fromEntries([["orders", "Buyurtmalar"], ["bookings", "Bronlar"], ["menu", "Menyu"], ["stats", "Hisobot"], ["history", "Tarix"], ["reviews", "Baholar"], ["promos", "Promokodlar"], ["tables", "Stollar"], ["settings", "Sozlamalar"], ["news", "Xabar"], ["admins", "Adminlar"], ["map", "Xarita"], ["chats", "Chat"], ["clients", "Mijozlar"], ["story", "Yangi istoriya"]]);
@@ -21,7 +21,7 @@ const NEXT = (o, what, method, after) => o.next.filter((n) => n.status !== "conf
 const person = (o) => h("div", { className: "split" }, h("p", { className: "wrap" }, h("span", null, nameOf({ name: o.user, verified: o.verified })), o.phone && [", ", h("a", { href: `tel:${o.phone}` }, o.phone)]),
   h("button", { type: "button", className: "iconbtn glass", ariaLabel: `${o.user}: xabar yozish`, onclick: () => go(`chats/${o.uid}`) }, icon("chat")));
 
-const far = (g) => `${(metres(S.boot.cafe.geo, g) / 1000).toFixed(1)} km`;
+const far = (g) => distance(metres(S.boot.cafe.geo, g));
 const route = (g) => h("p", { className: "small wrap" }, S.boot.cafe.geo && `Kafedan to'g'ri chiziqda ${far(g)}. `, "Yo'l: ",
   h("a", { href: `https://www.google.com/maps/dir/?api=1&destination=${g.lat},${g.lon}`, target: "_blank", rel: "noreferrer" }, "Google"), ", ",
   h("a", { href: `https://yandex.com/maps/?rtext=~${g.lat},${g.lon}&rtt=auto`, target: "_blank", rel: "noreferrer" }, "Yandex"));
@@ -35,6 +35,7 @@ const orderCard = (o, after) => h("article", { className: "card glass" },
 
 // --- Bosh sahifa ---
 async function home() {
+  warmMap();
   const d = await api("a.home");
   const big = (k, n, fresh) => h("button", { type: "button", className: "tile big glass", onclick: () => go(k) }, pic(ART[k], 76),
     h("span", { className: "count num" }, String(n)), h("span", null, TITLES[k]), fresh > 0 && h("span", { className: "tag new" }, `${fresh} ta yangi`));
@@ -110,29 +111,40 @@ const seen = { period: "active", open: null, tilt: false };
 const TONE = (o) => (o.status === "new" ? "new" : o.status === "done" ? "done" : "work");
 async function mapScreen(mode) {
   if (mode === "cafe") return cafePlace();
-  let data = await api("a.map", { period: seen.period }), map, gl, layers, pins = [], wait, swiped = false;
+  let data = await api("a.map", { period: seen.period }), map, gl, layers, pins = new Map(), wait, swiped = false;
   const info = h("div", { className: "stack" }), cards = h("ul", { className: "mapcards", ariaLabel: "Xaritadagi buyurtmalar" });
   const order = () => data.orders.find((o) => o.id === seen.open);
-  /** Bir joydagi buyurtmalar bitta belgi bo'ladi. */
+  /** Ekranda ustma-ust tushadigan buyurtmalar bitta belgi bo'ladi, yaqinlashtirilganda ajraladi. Ochiq buyurtma doim alohida. */
   const spots = () => {
-    const by = new Map();
+    const out = [], size = 256 * 2 ** map.getZoom();
     for (const o of data.orders) {
-      const key = `${o.geo.lat.toFixed(5)},${o.geo.lon.toFixed(5)}`;
-      by.set(key, [...(by.get(key) ?? []), o]);
+      const s = Math.sin((o.geo.lat * Math.PI) / 180), x = (o.geo.lon / 360) * size, y = (-Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * size;
+      const near = o.id !== seen.open && out.find((g) => !g.alone && Math.abs(g.x - x) < 40 && Math.abs(g.y - y) < 40);
+      near ? near.list.push(o) : out.push({ x, y, list: [o], alone: o.id === seen.open });
     }
-    return [...by.values()];
+    return out.map((g) => g.list);
   };
+  /** Ochiq belgi yana bosilsa, shu joydagi keyingi buyurtma. */
+  const after = (o) => { const l = data.orders.filter((x) => metres(x.geo, o.geo) < 15); return l[(l.indexOf(o) + 1) % l.length].id; };
+  const same = (list) => list.every((o) => metres(o.geo, list[0].geo) < 15);
   const drawPins = () => {
     if (!map) return;
+    // Faqat o'zgargan belgilar qayta chiziladi, qolganlari joyida turadi.
+    const next = new Map();
+    const put = (key, make) => { next.set(key, pins.get(key) ?? make().addTo(map)); pins.delete(key); };
+    for (const list of spots()) {
+      const first = list.find((o) => o.status === "new") ?? list[0], here = first.id === seen.open;
+      put(`${list.map((o) => o.id)} ${TONE(first)} ${here}`, () => {
+        const pin = marker(gl, first.geo, list.length > 1 ? `${list.length} ta` : String(first.id), `${TONE(first)} ${here ? "picked" : ""} ${list.length > 1 ? "many" : ""}`,
+          list.length > 1 ? `${list.length} ta buyurtma: ${list.slice(0, 5).map((o) => `№${o.id}`).join(", ")}` : `Buyurtma №${first.id}, ${first.label}`,
+          () => (list.length > 1 && !same(list) ? fit(600, list) : open(here ? after(first) : first.id)));
+        if (here) pin.getElement().style.zIndex = "2";
+        return pin;
+      });
+    }
+    if (data.cafe) put(`cafe ${data.cafe.lat} ${data.cafe.lon}`, () => marker(gl, data.cafe, "", "cafe", "Kafe"));
     pins.forEach((p) => p.remove());
-    pins = spots().map((list) => {
-      const here = list.findIndex((o) => o.id === seen.open), first = list[here] ?? list.find((o) => o.status === "new") ?? list[0];
-      const pin = marker(gl, first.geo, list.length > 1 ? `${list.length} ta` : String(first.id), `${TONE(first)} ${here >= 0 ? "picked" : ""}`,
-        list.map((o) => `Buyurtma №${o.id}, ${o.label}`).join("; "), () => open(list[(here + 1) % list.length].id)); // qayta bosilsa, shu joydagi keyingisi
-      if (here >= 0) pin.getElement().style.zIndex = "2";
-      return pin.addTo(map);
-    });
-    if (data.cafe) pins.push(marker(gl, data.cafe, "", "cafe", "Kafe").addTo(map));
+    pins = next;
     layers.way(order() && data.cafe, order()?.geo);
     layers.heat(seen.period === "month" ? data.orders.map((o) => o.geo) : []);
   };
@@ -173,11 +185,11 @@ async function mapScreen(mode) {
       if (near) open(Number(near.dataset.id), true);
     }, 160);
   }, { passive: true });
-  const fit = (duration = 0) => {
-    const all = [...data.orders.map((o) => o.geo), data.cafe].filter(Boolean);
+  const fit = (duration = 0, only) => {
+    const all = only ? only.map((o) => o.geo) : [...data.orders.map((o) => o.geo), data.cafe].filter(Boolean);
     if (!map || !all.length) return;
     const lon = all.map((g) => g.lon), lat = all.map((g) => g.lat);
-    map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: { top: 120, bottom: 170, left: 50, right: 64 }, maxZoom: 15, duration });
+    map.fitBounds([[Math.min(...lon), Math.min(...lat)], [Math.max(...lon), Math.max(...lat)]], { padding: { top: 120, bottom: 170, left: 50, right: 90 }, maxZoom: only ? 18 : 15, duration: glide() === "auto" ? 0 : duration });
   };
   const load = async (force) => {
     const next = await api("a.map", { period: seen.period });
@@ -188,22 +200,30 @@ async function mapScreen(mode) {
     drawPins(); drawInfo(); drawCards();
     cards.scrollLeft = left;
   };
-  const box = mapBox("live", { center: data.cafe ?? TASHKENT, zoom: 11 }, (m, lib) => {
+  const box = mapBox("live", { center: data.cafe ?? TASHKENT, zoom: 11 }, (m, lib, tie) => {
     map = m; gl = lib;
-    m.addControl(new gl.NavigationControl({ visualizePitch: true }), "top-right");
-    layers = orderLayers(m); drawPins(); fit(); tilt();
+    tie.control(new gl.NavigationControl({ visualizePitch: true }), "top-right");
+    layers = orderLayers(m, tie);
+    tie.undo(() => { pins.forEach((p) => p.remove()); pins.clear(); map = null; });
+    fit(); drawPins(); tilt();
+    let zoom = m.getZoom();
+    tie.on("zoom", () => { if (Math.abs(m.getZoom() - zoom) > 0.4) { zoom = m.getZoom(); drawPins(); } });
+    tie.on("zoomend", () => { zoom = m.getZoom(); drawPins(); });
   });
   const tilt3d = h("button", { type: "button", className: "tilt", "aria-pressed": String(seen.tilt), onclick: () => { seen.tilt = !seen.tilt; tilt(true); } }, "3D");
-  const tilt = (move) => { tilt3d.setAttribute("aria-pressed", String(seen.tilt)); if (move || seen.tilt) map?.easeTo({ pitch: seen.tilt ? 55 : 0, bearing: seen.tilt ? -18 : 0, zoom: seen.tilt && move ? Math.max(map.getZoom(), 15.5) : map.getZoom(), duration: 700 }); };
+  const tilt = (move) => { tilt3d.setAttribute("aria-pressed", String(seen.tilt)); if (map) layers.tall(seen.tilt); if (move || seen.tilt) map?.easeTo({ pitch: seen.tilt ? 55 : 0, bearing: seen.tilt ? -18 : 0, zoom: seen.tilt && move ? Math.max(map.getZoom(), 15.5) : map.getZoom(), duration: 700 }); };
+  const wide = h("button", { type: "button", className: "tilt wide", "aria-pressed": "false", ariaLabel: "To'liq ekran", onclick: () => {
+    wide.setAttribute("aria-pressed", String(live.classList.toggle("full")));
+  } }, icon("full"));
   // Butun ekran qayta chizilmaydi: xaritaning turgan joyi va kattaligi saqlanadi.
   const timer = setInterval(() => { if (!box.isConnected) clearInterval(timer); else if (!document.hidden) load().catch(() => {}); }, 15000);
   drawInfo(); drawCards();
-  return [
-    h("div", { className: "livemap" }, box,
+  const live = h("div", { className: "livemap" }, box,
       radios("", "period", [["active", "Faol"], ["today", "Bugun"], ["month", "30 kun"]], seen.period, async (v) => {
         seen.period = v; seen.open = null;
         try { await load(true); swiped = false; cards.scrollLeft = 0; fit(700); } catch (e) { toast(e.message); }
-      }), tilt3d, cards),
+      }), tilt3d, wide, cards);
+  return [live,
     h("ul", { className: "legend small" }, [["new", "Yangi"], ["work", "Jarayonda"], ["done", "Yetkazilgan"], ["cafe", "Kafe"]].map(([k, l]) => h("li", null, h("i", { className: k, ariaHidden: "true" }), l))),
     info,
     button([icon("pin"), data.cafe ? "Kafe joyini o'zgartirish" : "Kafe joyini belgilash"], "quiet block", () => go("map/cafe")),

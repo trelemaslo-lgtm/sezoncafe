@@ -1,6 +1,6 @@
 import { customerOrder, go, item, phoneField, reload, render, S } from "./app.js";
 import { api, ask, button, empty, field, h, icon, money, pic, tg, tick, toast } from "./lib.js";
-import { picker } from "./map.js";
+import { picker, warmMap } from "./map.js";
 
 const TITLES = { edit: "Profilni tahrirlash", places: "Manzillarim", promos: "Promokodlar", history: "Buyurtmalar tarixi" };
 const replace = (r) => location.replace(`#/${r}`); // saqlangan formaga "orqaga" bilan qaytilmaydi
@@ -40,6 +40,7 @@ function edit() {
 function places(id) {
   if (id) return placeForm(id === "new" ? null : S.boot.places.find((p) => p.id === Number(id)), id === "new");
   const list = S.boot.places;
+  warmMap();
   return [
     list.length ? h("ul", { className: "list glass" }, list.map((p) => h("li", null, h("button", { type: "button", className: "line", onclick: () => go(`profile/places/${p.id}`) }, pic("map", 48),
       h("span", null, h("strong", { className: "wrap" }, p.label), h("span", { className: "small muted wrap" }, p.address || "Xaritada belgilangan")), icon("next")))))
@@ -52,7 +53,7 @@ function suggest(input, on) {
   let last = "";
   return (street) => {
     if (input.value.trim() && input.value !== last) return;
-    last = input.value = `${street}, `; on?.(last);
+    last = input.value = street ? `${street}, ` : ""; on?.(last);
   };
 }
 function placeForm(p, fresh) {
