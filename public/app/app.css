@@ -60,10 +60,23 @@ button { color: inherit; touch-action: manipulation; -webkit-tap-highlight-color
 .row > .grow { flex: 1 1 auto; }
 
 /* Bo'lim tugmalari */
-.chips { position: sticky; top: calc(var(--safe-t) + var(--space-xs)); z-index: var(--z-sticky); display: flex; gap: var(--space-2xs); padding: var(--space-2xs); overflow-x: auto; scrollbar-width: none; border-radius: var(--radius-pill); }
-.chips::-webkit-scrollbar { display: none; }
-.chip { flex: none; min-height: 48px; padding: 0 var(--space-md); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--color-muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
-.chip[aria-current="true"] { background: var(--color-accent); color: var(--color-accent-ink); }
+.chips { position: sticky; top: calc(var(--safe-t) + var(--space-xs)); z-index: var(--z-sticky); display: flex; gap: var(--space-2xs); padding: var(--space-2xs); border-radius: var(--radius-pill); }
+.chiprow { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; border-radius: var(--radius-pill); -webkit-mask: linear-gradient(90deg, transparent, black var(--from, 0px), black calc(100% - var(--to, 0px)), transparent); mask: linear-gradient(90deg, transparent, black var(--from, 0px), black calc(100% - var(--to, 0px)), transparent); }
+.chiprow::-webkit-scrollbar { display: none; }
+.chiptrack, .lit { display: flex; gap: var(--space-2xs); }
+.chiptrack { position: relative; width: max-content; min-width: 100%; }
+.lit { position: absolute; inset: 0; background: linear-gradient(180deg, var(--btn-gloss), transparent 46%), var(--color-accent); clip-path: inset(0 100% 0 0 round 999px); pointer-events: none; transition: clip-path var(--dur-long) var(--ease-out); }
+.chip { display: grid; flex: 1 0 auto; place-items: center; min-height: 48px; padding: 0 var(--space-md); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--color-ink-2); font-weight: 500; cursor: pointer; white-space: nowrap; }
+.lit .chip { color: var(--color-accent-ink); }
+.chipall { display: grid; flex: none; place-items: center; width: 48px; height: 48px; padding: 0; border: 0; border-radius: 50%; background: var(--glass-knob); color: var(--color-ink); box-shadow: inset 0 1px 1px var(--glass-edge); cursor: pointer; }
+.chipall[aria-expanded="true"] { background: var(--color-accent); color: var(--color-accent-ink); }
+.chipmenu { position: absolute; inset: calc(100% + var(--space-xs)) 0 auto; max-height: min(60dvh, 440px); margin: 0; padding: var(--space-xs); overflow-y: auto; overscroll-behavior: contain; list-style: none; border: 1px solid var(--glass-line); border-radius: var(--radius-card); background: var(--color-paper-hi); box-shadow: var(--glass-shadow); transform-origin: 90% 0; animation: chipmenu 220ms var(--ease-out); }
+.chipmenu[hidden] { display: none; }
+@keyframes chipmenu { from { opacity: 0; transform: scale(0.94) translateY(-8px); } }
+.chipline { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); width: 100%; min-height: 48px; padding: var(--space-xs) var(--space-md); border: 0; border-radius: var(--radius-in); background: none; color: var(--color-ink); font-weight: 500; text-align: start; cursor: pointer; }
+.chipline[aria-current="true"] { background: var(--color-accent-soft); }
+.sections > .section { scroll-margin-top: calc(var(--safe-t) + 14px); }
+@media (prefers-reduced-motion: reduce) { .lit { transition: none; } .chipmenu { animation: none; } }
 .chip:active { opacity: 0.75; }
 
 /* Ro'yxatlar */
@@ -484,7 +497,7 @@ body:has(.livemap.full) { overflow: hidden; }
 .food > .iconbtn { -webkit-backdrop-filter: blur(10px) saturate(1.8); backdrop-filter: blur(10px) saturate(1.8); }
 .opt { box-shadow: inset 0 1px 1px var(--glass-edge); }
 .opt:has(:checked) { background: linear-gradient(180deg, var(--btn-gloss), transparent 46%), var(--color-accent); border-color: var(--color-accent); color: var(--color-accent-ink); box-shadow: inset 0 1px 1px var(--btn-edge), inset 0 -8px 12px -8px var(--btn-low); }
-.chip[aria-current="true"], .food .step.zero { background: linear-gradient(180deg, var(--btn-gloss), transparent 46%), var(--color-accent); box-shadow: inset 0 1px 1px var(--btn-edge), inset 0 -8px 12px -8px var(--btn-low); }
+.food .step.zero { background: linear-gradient(180deg, var(--btn-gloss), transparent 46%), var(--color-accent); box-shadow: inset 0 1px 1px var(--btn-edge), inset 0 -8px 12px -8px var(--btn-low); }
 .tabs .pill { background: linear-gradient(180deg, var(--gloss), transparent 60%), color-mix(in oklab, var(--color-accent-soft) 82%, transparent); box-shadow: inset 0 1px 1px var(--glass-edge), inset 0 -6px 10px -8px var(--glass-low); }
 .hero { position: relative; overflow: hidden; }
 .hero::after { content: ""; position: absolute; inset: -60% -20% auto 30%; height: 160%; border-radius: 50%; background: radial-gradient(closest-side, var(--btn-edge), transparent); opacity: 0.55; pointer-events: none; }

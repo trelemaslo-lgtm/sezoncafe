@@ -133,8 +133,6 @@ export async function render(keepScroll = false) {
   clearTimeout(wait);
   if (mine !== turn) return;
   view.replaceChildren(...nodes.flat().filter(Boolean), ...(!back && (name === "menu" || name === "profile") ? [signature()] : []));
-  const chip = view.querySelector('.chips [aria-current="true"]');
-  if (chip) chip.parentElement.scrollLeft = chip.offsetLeft - 16;
   const now = spot([name, ...rest]);
   view.classList.remove("enter");
   if (!keepScroll) {
@@ -217,6 +215,61 @@ const closedNote = (c) => c.block && h("p", { className: "notice" },
 export const logo = (dark = tg?.colorScheme === "dark") => h("img", { src: dark ? "./logo-dark.png" : "./logo.png", alt: "Sezon oilaviy kafe logotipi", width: 480, height: 456 });
 
 /** still: ekran shunchaki yangilanmoqda, animatsiya takrorlanmaydi. */
+/**
+ * Menyu bo'limlari qatori. Yashil belgi ko'rinib turgan bo'limga sirg'alib o'tadi va doim qator o'rtasida turadi.
+ * Bo'limlar ko'p bo'lsa, oxiridagi tugma hammasini ro'yxat qilib ochadi.
+ */
+function sectionBar(sections) {
+  const { menu } = S.boot, stop = new AbortController(), on = { signal: stop.signal, passive: true };
+  let now = -1, picked = null, frame = 0, rest = 0, settled = true;
+  const smooth = () => (calm() ? "auto" : "smooth");
+  const wait = () => { clearTimeout(rest); rest = setTimeout(() => { settled = true; }, 250); };
+  const jump = (n) => { picked = n; settled = false; wait(); mark(n); list(false); sections[n].scrollIntoView({ behavior: smooth() }); };
+  const chips = menu.map((c, n) => h("button", { type: "button", className: "chip", onclick: () => jump(n) }, c.name));
+  // Yashil qatlam: xuddi shu nomlar, faqat faol bo'lim o'rni qirqib ko'rsatiladi. Shunda rang yozuv ustidan silliq o'tadi.
+  const lit = h("div", { className: "lit", ariaHidden: "true" }, menu.map((c) => h("span", { className: "chip" }, c.name)));
+  const track = h("div", { className: "chiptrack" }, chips, lit), row = h("div", { className: "chiprow" }, track);
+  const rows = menu.map((c, n) => h("li", null, h("button", { type: "button", className: "chipline", onclick: () => jump(n) }, h("span", { className: "wrap" }, c.name), h("span", { className: "small muted num" }, `${c.items.length} ta`))));
+  const all = h("ul", { className: "chipmenu", hidden: true }, rows);
+  const more = h("button", { type: "button", className: "chipall", ariaLabel: "Hamma bo'limlar", "aria-expanded": "false", onclick: () => list(all.hidden) }, icon("list"));
+  const list = (open) => { all.hidden = !open; more.setAttribute("aria-expanded", String(open)); };
+  const bar = h("nav", { className: "chips glass lens", ariaLabel: "Menyu bo'limlari" }, row, menu.length > 4 && more, all);
+  const edges = () => {
+    row.style.setProperty("--from", row.scrollLeft > 2 ? "26px" : "0px");
+    row.style.setProperty("--to", row.scrollLeft < row.scrollWidth - row.clientWidth - 2 ? "26px" : "0px");
+  };
+  const place = (still) => {
+    const c = chips[now];
+    if (!c?.offsetWidth) return;
+    lit.style.transition = still ? "none" : "";
+    lit.style.clipPath = `inset(0 ${track.offsetWidth - c.offsetLeft - c.offsetWidth}px 0 ${c.offsetLeft}px round 999px)`;
+    row.scrollTo({ left: c.offsetLeft - (row.clientWidth - c.offsetWidth) / 2, behavior: still ? "auto" : smooth() });
+    edges();
+  };
+  const mark = (n) => {
+    if (n === now) return;
+    const first = now < 0; now = n;
+    [chips, rows.map((r) => r.firstChild)].forEach((l) => l.forEach((x, i) => x.setAttribute("aria-current", String(i === n))));
+    place(first);
+  };
+  const look = () => {
+    frame = 0;
+    if (!bar.isConnected) return stop.abort();
+    if (settled) picked = null;
+    if (picked !== null) { wait(); return mark(picked); } // bosilgan bo'limga yetguncha belgi yo'ldagi bo'limlarga sakramaydi
+    const end = scrollY > 0 && innerHeight + scrollY >= document.documentElement.scrollHeight - 4, line = bar.getBoundingClientRect().bottom + 90;
+    mark(end ? sections.length - 1 : Math.max(0, sections.findLastIndex?.((s) => s.getBoundingClientRect().top <= line) ?? sections.filter((s) => s.getBoundingClientRect().top <= line).length - 1));
+  };
+  addEventListener("scroll", () => { frame ||= requestAnimationFrame(look); }, on);
+  for (const e of ["wheel", "touchmove", "keydown", "mousedown"]) addEventListener(e, (x) => { if (!bar.contains(x.target)) picked = null; }, on);
+  addEventListener("pointerdown", (e) => { if (!bar.contains(e.target)) list(false); }, on);
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && !all.hidden) { list(false); more.focus(); } }, on);
+  row.addEventListener("scroll", edges, { passive: true });
+  // Shrift yuklanganda yoki ekran burilganda yashil belgi nom ustida qoladi.
+  new ResizeObserver(() => place(true)).observe(track);
+  mark(0); requestAnimationFrame(look);
+  return bar;
+}
 function menuScreen(still) {
   const [head, ...rest] = menuBody(still);
   return [head, storyRow(), ...rest];
@@ -230,9 +283,7 @@ function menuBody(still) {
     : empty("Menyu tayyorlanmoqda", "Tez orada taomlar shu yerda chiqadi.")];
 
   const body = h("div", { className: "sections" });
-  let spy;
   const draw = () => {
-    spy?.disconnect();
     const q = S.query.trim().toLowerCase();
     if (q || S.onlyFav) {
       const found = menu.flatMap((c) => c.items).filter((i) => (!q || `${i.name} ${i.description}`.toLowerCase().includes(q)) && (!S.onlyFav || isFav(i.id)));
@@ -242,23 +293,11 @@ function menuBody(still) {
     }
     const top = popular.map(item).filter(Boolean);
     const sections = menu.map((c) => shelf(c.name, c.items, c.id, `cat-${c.id}`));
-    const chips = menu.length > 1 && h("div", { className: "chips glass lens" }, menu.map((c, n) => h("button", {
-      type: "button", className: "chip", "aria-current": String(n === 0),
-      onclick: () => $(`cat-${c.id}`).scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }),
-    }, c.name)));
+    const chips = menu.length > 1 && sectionBar(sections);
     body.replaceChildren(...[
       top.length >= 3 && shelf("Ko'p buyurtma qilinadi", top, null),
       chips, ...sections].filter(Boolean));
     if (!still && !menuAt) reveal(body);
-    if (!chips) return;
-    spy = new IntersectionObserver((es) => {
-      const hit = es.find((e) => e.isIntersecting);
-      if (!hit) return;
-      const n = sections.indexOf(hit.target);
-      [...chips.children].forEach((x, i) => x.setAttribute("aria-current", String(i === n)));
-      chips.scrollTo({ left: chips.children[n].offsetLeft - 16 });
-    }, { rootMargin: "-80px 0px -75% 0px" });
-    sections.forEach((s) => spy.observe(s));
   };
   const fav = h("button", { type: "button", className: "iconbtn glass", "aria-pressed": String(S.onlyFav), ariaLabel: "Faqat sevimlilar", onclick: () => { S.onlyFav = !S.onlyFav; fav.setAttribute("aria-pressed", String(S.onlyFav)); draw(); } }, icon("heart"));
   const search = h("div", { className: "search split" }, h("input", { type: "search", name: "q", ariaLabel: "Taom qidirish", placeholder: "Taom qidirish", value: S.query, oninput: (e) => { S.query = e.target.value; draw(); } }), fav);
